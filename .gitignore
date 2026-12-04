@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.pytest_cache/
+# copied listing text and your private eval labels stay local
+data/raw/listings.json
+eval/labels.jsonl
+eval/students.jsonl

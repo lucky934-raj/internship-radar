@@ -1,0 +1,10 @@
+[
+  {
+    "source_url": "https://example.com/jobs/ml-intern",
+    "text": "Example Labs (made-up company) - Machine Learning Intern. Remote (India). Stipend: ₹50,000/month. Duration: 3 months, full-time. Skills: Python, PyTorch, LLMs, SQL. Open to students from any engineering branch. Apply by 31 Jan 2027."
+  },
+  {
+    "source_url": "https://example.com/jobs/backend-intern",
+    "text": "Sample Startup (made-up company) - Backend Engineering Intern. Bengaluru, on-site. Stipend ₹25K - ₹35K per month. 6 months. B.Tech CS/IT only. Node.js, MongoDB, REST APIs."
+  }
+]

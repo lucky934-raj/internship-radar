@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Internship Radar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact tool a student trusts. IDEA: a sorting sheet - every listing either passes the checks or is set aside with the reason.
+   PICTURE: the working tool itself: filters left, ranked matches right, set-aside pile below.
+   COLOUR/TYPE: white, black, concrete planes, one safety-yellow mark on the best match; Hanken Grotesk.
+   LAYOUT: modest title, two columns that stack under 760px. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#ecebe6);--mute:light-dark(#5f5f5a,#a5a49d);--plane:light-dark(#ecece8,#262624);--line:light-dark(#d8d8d4,#3a3a37);--hi:#ffe600;--yes:light-dark(#1d6b3a,#7fd39b);--no:light-dark(#a3261b,#f29a90);--unk:light-dark(#6b5a00,#e8d36a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:700;line-height:1.1;margin:0}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;border-bottom:1px solid var(--line);padding-bottom:14px}
+header h1{font-size:clamp(28px,4vw,40px);text-wrap:balance}
+header p{margin:4px 0 0;color:var(--mute);max-width:62ch}
+.note{font-size:13px;color:var(--mute);background:var(--plane);padding:8px 12px;margin-top:14px}
+</style>
+<style>
+.tool{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:760px){.tool{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--plane);padding:18px}
+.panel h2{font-size:17px;margin-bottom:12px}
+.field{margin-bottom:16px}
+.field label,.lab{display:block;font-size:13px;color:var(--mute);margin-bottom:6px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--ink)}
+.seg button{min-height:44px;border:0;background:transparent;cursor:pointer;font-size:14px;padding:6px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+input[type=text],select{width:100%;min-height:44px;font-size:16px;padding:8px 10px;border:1px solid var(--line);background:var(--bg)}
+input[type=range]{width:100%;accent-color:var(--ink);min-height:32px}
+.val{font-weight:700;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--bg);padding:6px 10px;font-size:14px;cursor:pointer;min-height:36px}
+.chip[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.hint{font-size:13px;color:var(--mute);margin-top:6px}
+</style>
+<style>
+.res-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 16px;margin-bottom:12px}
+.res-head h2{font-size:clamp(22px,3vw,30px)}
+.res-head span{color:var(--mute);font-size:14px}
+.card{border:1px solid var(--line);padding:16px 18px;margin-bottom:12px;background:var(--bg)}
+.card.top{border:2px solid var(--ink);box-shadow:8px 8px 0 var(--hi)}
+.row1{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.row1 h3{font-size:19px}
+.co{color:var(--mute);font-size:14px;margin-top:2px}
+.score{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.score small{display:block;font-size:12px;font-weight:400;color:var(--mute);text-align:right}
+.facts{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0 6px;font-size:14px}
+.facts b{white-space:nowrap}
+.checks{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.ck{font-size:13px;padding:3px 8px;border:1px solid currentColor;white-space:nowrap}
+.ck.yes{color:var(--yes)}.ck.no{color:var(--no)}.ck.unknown{color:var(--unk)}
+.why{margin:6px 0 0;padding-left:18px;font-size:15px}
+details{margin-top:10px;font-size:14px}
+summary{cursor:pointer;min-height:32px;color:var(--mute)}
+pre{background:var(--plane);padding:10px;font-size:13px;overflow-x:auto;margin:8px 0}
+.src{font-size:14px;color:var(--ink)}
+.empty{padding:24px;background:var(--plane);color:var(--mute)}
+</style>
+<style>
+.aside-pile h2{font-size:22px;margin-bottom:4px}
+.aside-pile p{color:var(--mute);margin:0 0 12px;font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+td.r{color:var(--no)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<style>
+.how{border-top:1px solid var(--line)}
+.how h2{font-size:22px;margin-bottom:12px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+.steps div{background:var(--plane);padding:14px}
+.steps b{display:block;margin-bottom:4px}
+.steps span{font-size:14px;color:var(--mute)}
+</style>
+<style>
+.ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:8px}
+.ask button,.go{min-height:44px;padding:0 18px;border:0;background:var(--ink);color:var(--bg);font-weight:700;cursor:pointer}
+.go{width:100%}
+.answer{white-space:pre-wrap;background:var(--plane);padding:14px;margin-top:10px;font-size:15px}
+.trace{font-size:13px;color:var(--mute);margin-top:6px}
+.err{color:var(--no)}
+.status{font-size:13px;color:var(--mute)}
+</style>
+<div class="band">
+<header>
+  <div>
+    <h1>Internship Radar</h1>
+    <p>Set your branch, dates and pay floor. Every listing is checked, ranked against your skills, and explained. What doesn't fit is set aside with the reason.</p>
+  </div>
+  <span class="status" id="status">Connecting…</span>
+</header>
+</div>
+
+<div class="band tool">
+<aside class="panel" aria-label="Your profile">
+  <h2>You</h2>
+  <div class="field">
+    <span class="lab">When</span>
+    <div class="seg" role="group" aria-label="When">
+      <button id="m-summer" aria-pressed="true">Summer break</button>
+      <button id="m-sem" aria-pressed="false">During semester</button>
+    </div>
+    <p class="hint" id="mode-hint"></p>
+  </div>
+  <div class="field">
+    <label for="branch">Branch</label>
+    <select id="branch">
+      <option value="civil">Civil</option><option value="computer science">Computer Science</option>
+      <option value="electrical">Electrical</option><option value="mechanical">Mechanical</option>
+      <option value="chemical">Chemical</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="pay">Minimum stipend <span class="val" id="pay-v"></span></label>
+    <input type="range" id="pay" min="0" max="100000" step="5000" value="50000">
+  </div>
+  <div class="field">
+    <span class="lab">Your skills</span>
+    <div class="chips" id="skills"></div>
+  </div>
+  <div class="field">
+    <label for="q">Looking for</label>
+    <input type="text" id="q" value="LLM agents, retrieval, Python backend">
+  </div>
+  <button class="go" id="go">Find matches</button>
+</aside>
+
+<section aria-live="polite">
+  <div class="res-head"><h2 id="res-title">Matches</h2><span id="res-sub"></span></div>
+  <div id="results"><p class="empty">Press "Find matches".</p></div>
+</section>
+</div>
+
+<div class="band aside-pile">
+  <h2 id="pile-title">Set aside</h2>
+  <p>A listing is set aside only on a definite "no". Unknowns stay in the matches, flagged.</p>
+  <table class="stack"><thead><tr><th>Company</th><th>Role</th><th>Why it's out</th></tr></thead><tbody id="pile"></tbody></table>
+</div>
+
+<div class="band how">
+  <h2>Ask the agent</h2>
+  <p class="hint">It searches and checks listings with tools, and answers only from what they return. Runs on your local LLM, so it can take 20–60 seconds.</p>
+  <form class="ask" id="ask-form">
+    <input type="text" id="ask-q" value="Which remote ML internships could I do during the semester, and what should I ask them first?">
+    <button type="submit" id="ask-btn">Ask</button>
+  </form>
+  <div id="ask-out"></div>
+</div>
+
+<script>
+{
+const SKILLS=["python","llm","rag","embeddings","sql","javascript","node.js","mongodb","c++","pytorch","docker","react","java","ml"];
+const st={mode:"summer",skills:new Set(["python","llm","rag","embeddings","sql","javascript","node.js","mongodb","c++"])};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const rs=n=>"₹"+Number(n).toLocaleString("en-IN");
+const LABEL={branch:"Branch",window:"Dates",pay:"Pay",remote:"Remote",open:"Open"};
+const WHY={branch:"Branch not eligible",window:"Doesn't fit your dates",pay:"Pays below your floor",remote:"Not remote",open:"Closed or past deadline"};
+
+function profile(){
+  const sem=st.mode==="sem";
+  return {branch:$("branch").value,skills:[...st.skills],min_stipend:+$("pay").value,
+    window_start:sem?null:"2027-05-15",window_end:sem?null:"2027-07-16",remote_only:sem,resume_text:""};
+}
+function hints(){
+  $("pay-v").textContent=+$("pay").value?rs($("pay").value)+"/month":"any";
+  $("mode-hint").textContent=st.mode==="summer"?"15 May – 16 Jul 2027 (about 2 months)":"Remote only";
+}
+function card(m,i){
+  const x=m.listing;
+  const p=x.stipend_min??x.stipend_max, q=x.stipend_max??x.stipend_min;
+  const pay=p==null?"Pay not stated":(p===q?rs(p):rs(p)+"–"+rs(q).slice(1))+"/month";
+  const d0=x.duration_min,d1=x.duration_max;
+  const dur=d0==null?"Duration not stated":(d0===0?"up to "+d1:d0===d1?d0:d0+"–"+d1)+" months";
+  return `<article class="card${i===0?" top":""}">
+    <div class="row1"><div><h3>${esc(x.title)}</h3><div class="co">${esc(x.company)}${x.location?" · "+esc(x.location):""}</div></div>
+    <div class="score">${Math.round(m.score*100)}<small>score</small></div></div>
+    <div class="facts"><b>${esc(pay)}</b><b>${esc(dur)}</b>${x.remote?"<b>Remote</b>":""}${x.deadline?"<b>Apply by "+esc(x.deadline)+"</b>":""}</div>
+    <div class="checks">${Object.keys(m.checks).map(k=>`<span class="ck ${esc(m.checks[k])}">${LABEL[k]||esc(k)}: ${esc(m.checks[k])}</span>`).join("")}</div>
+    <ul class="why">${m.reasons.map(r=>"<li>"+esc(r)+"</li>").join("")}</ul>
+    <details><summary>What the extractor stored</summary><pre>${esc(JSON.stringify({...x,description:undefined},null,1))}</pre>
+    <a class="src" href="${esc(x.source_url)}" target="_blank" rel="noopener">Open the listing</a></details>
+  </article>`;
+}
+async function find(){
+  hints();
+  $("results").innerHTML='<p class="empty">Searching…</p>';
+  try{
+    const r=await fetch("/match",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({profile:profile(),query:$("q").value,k:15})});
+    if(!r.ok) throw new Error("Server said "+r.status);
+    const data=await r.json();
+    $("res-title").textContent=data.matches.length+" match"+(data.matches.length===1?"":"es");
+    $("res-sub").textContent=data.set_aside.length+" set aside · ranked for you";
+    $("results").innerHTML=data.matches.length?data.matches.map(card).join(""):'<p class="empty">Nothing passes these filters. Lower the stipend floor or switch the mode.</p>';
+    $("pile-title").textContent="Set aside ("+data.set_aside.length+")";
+    $("pile").innerHTML=data.set_aside.map(s=>`<tr><td>${esc(s.listing.company)}</td><td>${esc(s.listing.title)}</td><td class="r">${esc(s.failed.map(f=>WHY[f]||f).join("; "))}</td></tr>`).join("");
+  }catch(e){ $("results").innerHTML=`<p class="empty err">${esc(e.message)}. Is the server running and are listings ingested?</p>`; }
+}
+async function ask(e){
+  e.preventDefault();
+  $("ask-btn").disabled=true;
+  $("ask-out").innerHTML='<p class="answer">Thinking…</p>';
+  try{
+    const r=await fetch("/agent",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({profile:profile(),question:$("ask-q").value})});
+    if(!r.ok) throw new Error("Server said "+r.status);
+    const a=await r.json();
+    $("ask-out").innerHTML=`<p class="answer">${esc(a.answer).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^(\s*)\* /gm,"$1• ")}</p><p class="trace">Tools used: ${esc(a.trace.map(t=>t.tool+"("+JSON.stringify(t.args)+")").join(" → ")||"none")}</p>`;
+  }catch(err){ $("ask-out").innerHTML=`<p class="answer err">${esc(err.message)}. Is Ollama running?</p>`; }
+  $("ask-btn").disabled=false;
+}
+$("skills").innerHTML=SKILLS.map(s=>`<button class="chip" data-s="${s}" aria-pressed="${st.skills.has(s)}">${s}</button>`).join("");
+$("skills").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;const s=b.dataset.s;st.skills.has(s)?st.skills.delete(s):st.skills.add(s);b.setAttribute("aria-pressed",st.skills.has(s))});
+for(const [id,m] of [["m-summer","summer"],["m-sem","sem"]]) $(id).addEventListener("click",()=>{st.mode=m;$("m-summer").setAttribute("aria-pressed",m==="summer");$("m-sem").setAttribute("aria-pressed",m==="sem");find()});
+$("pay").addEventListener("input",hints);
+$("pay").addEventListener("change",find);
+$("branch").addEventListener("change",find);
+$("go").addEventListener("click",find);
+$("ask-form").addEventListener("submit",ask);
+hints();
+fetch("/health").then(r=>r.json()).then(h=>{$("status").textContent=h.listings+" listings indexed";find()})
+  .catch(()=>{$("status").textContent="Server not reachable"});
+}
+</script>
+</body>
+</html>
