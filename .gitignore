@@ -7,3 +7,5 @@ __pycache__/
 data/raw/listings.json
 eval/labels.jsonl
 eval/students.jsonl
+# CI replay report
+replay_report.json

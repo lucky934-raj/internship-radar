@@ -1,0 +1,12 @@
+# Gold-labelled listings with NO recorded llama3.2:3b output.
+# Ollama was unavailable when these would have been recorded; no output was
+# fabricated. They are covered by tests/test_extract_unrecorded.py instead.
+# CI fails if the set of unrecorded listings ever differs from this list
+# (e.g. a prompt/schema change that makes every recording stale).
+synth-09-full-or-part-time
+synth-10-fulltime-degree
+synth-11-biochemical
+synth-12-it-services-company
+synth-13-position-filled
+synth-14-equivalent-weeks
+synth-15-ambiguous-date-title-engineering
