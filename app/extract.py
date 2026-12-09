@@ -3,15 +3,30 @@
 The LLM is forced to return JSON matching EXTRACTION_SCHEMA. It only
 copies the pay and duration text; normalize.py turns that into numbers,
 and copied text that is not actually in the listing is thrown away.
+
+Every other field is checked against the text too (grounding.py). A value that
+cannot be grounded becomes "not stated", which eligibility treats as unknown,
+so a validation failure can never exclude a listing.
+
+eligible_branches markers:
+  []                         branch eligibility not stated
+  ["any branch"]             open to every branch
+  ["any engineering branch"] engineering branches only (alongside any named ones)
+  ["circuit branches"]       CS / IT / electronics / electrical (only when the text does not
+                             list them, e.g. "circuit branches (ECE, EEE)" keeps just ECE, EEE)
+  ["related field"]          'or a related field / or equivalent': a maybe
 """
 from __future__ import annotations
 
 import re
-from datetime import date
-from typing import Any, Optional, Protocol
+from typing import Any, Protocol
 
+from . import grounding as g
 from .models import Listing
 from .normalize import parse_duration_months, parse_stipend
+
+ANY_BRANCH, ANY_ENGINEERING, CIRCUIT, RELATED = ("any branch", "any engineering branch",
+                                                 "circuit branches", "related field")
 
 EXTRACTION_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -47,17 +62,7 @@ class ChatJSON(Protocol):
     def chat_json(self, messages: list[dict], schema: dict) -> dict: ...
 
 
-def _squash(s: str) -> str:
-    return " ".join(s.lower().split())
-
-
-def _parse_date(value: Optional[str]) -> Optional[date]:
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(value[:10])
-    except ValueError:
-        return None
+_squash = g.squash
 
 
 _DEGREE_WORDS = re.compile(r"\b(b\.?\s?tech|b\.?\s?e|m\.?\s?tech|m\.?\s?e|ph\.?\s?d|bachelor'?s?|master'?s?|ms|m\.?s|"
@@ -71,38 +76,101 @@ def _only_degree(b: str) -> bool:
     return not rest.strip()
 
 
-_OPEN_TEXT = re.compile(r"\b(any|all)\s+(engineering\s+)?(branch|branches|discipline|disciplines|stream|streams)\b", re.I)
-_RELATED_TEXT = re.compile(r"\bor\s+(a\s+|any\s+)?related\s+(technical\s+)?(field|fields|discipline|branch)", re.I)
+_BRANCH_WORDS = r"(?:branch|branches|discipline|disciplines|stream|streams)"
+_ANY_TEXT = re.compile(r"\b(any|all)\s+" + _BRANCH_WORDS + r"\b", re.I)
+_OF_ENGINEERING_AFTER = re.compile(r"\s+of\s+engineering\b", re.I)       # "any stream of engineering"
+_EXCEPTION_AFTER = re.compile(r"^[^.;]{0,40}?\b(except|excluding|other than|apart from|but not)\b", re.I)
+# Not folded into _ANY_TEXT: "any engineering branch" is a restriction, not "anyone".
+_ANY_ENGINEERING_TEXT = re.compile(r"\b(any|all)\s+engineering\s+" + _BRANCH_WORDS + r"\b|"
+                                   r"\b(any|all)\s+" + _BRANCH_WORDS + r"\s+of\s+engineering\b", re.I)
+_CIRCUIT_TEXT = re.compile(r"\bcircuit(?:al)?\s+branch(es)?\b", re.I)
+_PAREN_LIST = re.compile(r"^\s*\(([^()]{1,80})\)")
+# Degrees that qualify "any branch" as engineering-only ("B.E./B.Tech students from any
+# branch"). Bare "BE"/"ME" are left out: they are also the English words "be"/"me".
+_ENG_DEGREE = re.compile(r"\b[BM]\.\s?E\.|(?i:\b[bm]\.?\s?tech\b)")
+_OTHER_DEGREE = re.compile(r"\b(b\.?\s?sc|m\.?\s?sc|bca|mca|mba|b\.?\s?com|b\.?\s?des|m\.?\s?des|b\.?\s?arch|"
+                           r"bachelor of (arts|science|design)|any degree)\b", re.I)
+_RELATED_TEXT = re.compile(r"\bor\s+(a\s+|any\s+)?related\s+(technical\s+)?(field|fields|discipline|branch)"
+                           r"|\bor\s+equivalent\b", re.I)
 _REMOTE_TEXT = re.compile(r"\bremote\b|work from home|\bwfh\b", re.I)
 _ONSITE_TEXT = re.compile(r"\bon-?site\b|\bin[- ]office\b|\bin office\b", re.I)
-_CLOSED_TEXT = re.compile(r"no longer accepting|applications? (are|is) closed|position (has been )?filled|"
-                          r"not accepting applications", re.I)
+_REMOTE_CHOICE = re.compile(r"\b(on-?site|in[- ]office|hybrid)\s*(or|/)\s*(remote|work from home)\b|"
+                            r"\b(remote|work from home)\s*(or|/)\s*(on-?site|in[- ]office|hybrid)\b", re.I)
 
 
-def _clean_branches(raw: list, text: str) -> list[str]:
+def _as_list(value) -> list:
+    """Small models sometimes return a string where the schema says array."""
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
+def _clean_branches(raw, text: str) -> list[str]:
     """Keep only branch requirements the listing really states.
 
-    - degree names (B.Tech, M.Tech, PhD) are not branches, so they are dropped
-    - an item that doesn't appear in the text was invented by the model, so it is dropped
-    - "any branch" / "or a related field" in the text are added back if the model missed them
+    - "any/all branches" in the text -> ["any branch"]; named branches are then just preferences
+    - degree names (B.Tech, M.Tech, PhD) and generic words ("Engineering") are not branches
+    - a name the text never mentions, or mentions only incidentally ("build it with
+      Python", a job title), means we cannot tell what the model read. It may have
+      expanded an abbreviation ("ECE" -> "Electronics and Communication Engineering"),
+      so dropping just that name could wrongly exclude a student. Nothing it said
+      about branches is trusted then: the result is [] (not stated -> unknown).
+    - "any/all branches ... except X" is not "anyone": [] (unknown)
+    - scope markers come from the text itself: "any engineering branch" (also "any stream
+      of engineering"), "circuit branches", "or a related field / or equivalent"
     """
-    haystack = _squash(text)
-    out = []
-    for b in raw or []:
-        b = (b or "").strip()
-        if not b or _only_degree(b) or _squash(b) not in haystack:
+    open_all = [m for m in _ANY_TEXT.finditer(text) if not _OF_ENGINEERING_AFTER.match(text[m.end():])]
+    if open_all:
+        if any(_EXCEPTION_AFTER.search(text[m.end():]) for m in open_all):
+            return []
+        if all(_engineering_degrees_only(text[g.clause_start(text, m.start()):m.start()]) for m in open_all):
+            return [ANY_ENGINEERING]   # "B.E./B.Tech ... from any branch": any engineering branch
+        return [ANY_BRANCH]
+    shouting = g.is_shouting(text)
+    out, untrusted = [], False
+    for b in _as_list(raw):
+        b = g.clean_str(b)
+        if not b or _only_degree(b) or g.is_generic_branch(b):
             continue
-        out.append(b)
-    if _OPEN_TEXT.search(text):
-        return ["any branch"]
+        if g.ground_branch(b, text, shouting) == g.OK:
+            out.append(b)
+        else:
+            untrusted = True
+    if untrusted and out:
+        return []
+    if _ANY_ENGINEERING_TEXT.search(text):
+        out.append(ANY_ENGINEERING)
+    circuit = _CIRCUIT_TEXT.search(text)
+    listed = _PAREN_LIST.match(text[circuit.end():]) if circuit else None
+    if listed:
+        # "circuit branches (ECE, EEE)": the listing defines the category; add exactly those
+        out = [b for b in out if "circuit" not in b.lower()]
+        have = {b.lower() for b in out}
+        for name in re.split(r"\s*(?:,|/|\band\b|\bor\b)\s*", listed.group(1)):
+            name = name.strip(" .")
+            if name and name.lower() not in have:
+                out.append(name)
+                have.add(name.lower())
+    elif circuit and not any("circuit" in b.lower() for b in out):
+        out.append(CIRCUIT)
     if out and _RELATED_TEXT.search(text) and not any("related" in b.lower() for b in out):
-        out.append("related field")
+        out.append(RELATED)
     return out
 
 
+def _engineering_degrees_only(clause: str) -> bool:
+    return bool(_ENG_DEGREE.search(clause)) and not _OTHER_DEGREE.search(clause)
+
+
 def _check_remote(value, text: str):
-    """The model's remote flag must agree with the text."""
+    """The model's remote flag must agree with the text.
+
+    Both remote and on-site mentioned: remote only if offered as a choice ("on-site or
+    remote"); a sequence ("1 month onsite training, then remote") is mixed -> unknown.
+    """
     says_remote, says_onsite = bool(_REMOTE_TEXT.search(text)), bool(_ONSITE_TEXT.search(text))
+    if says_remote and says_onsite:
+        return True if _REMOTE_CHOICE.search(text) else None
     if says_remote:
         return True
     if says_onsite:
@@ -122,13 +190,13 @@ def to_listing(data: dict, source_url: str, text: str) -> Listing:
     """Validate the LLM's JSON and turn it into a Listing."""
     # The model copies pay/duration text; our own parsers turn it into numbers,
     # so the model never does arithmetic (a common source of errors).
-    stipend_text = data.get("stipend_text")
-    duration_text = data.get("duration_text")
-    # Guard against hallucination: the copied text must really appear in the listing.
-    haystack = _squash(text)
-    if stipend_text and _squash(stipend_text) not in haystack:
+    stipend_text = g.clean_str(data.get("stipend_text"))
+    duration_text = g.clean_str(data.get("duration_text"))
+    # Guard against hallucination: the copied text must really appear in the listing,
+    # as a whole unit ("5,000/month" is not found inside "50,000/month").
+    if stipend_text and not g.appears(stipend_text, text):
         stipend_text = None
-    if duration_text and _squash(duration_text) not in haystack:
+    if duration_text and not g.appears(duration_text, text):
         duration_text = None
     pay = parse_stipend(stipend_text)
     dur = parse_duration_months(_sentence_with(duration_text, text) if duration_text else None)
@@ -146,13 +214,16 @@ def to_listing(data: dict, source_url: str, text: str) -> Listing:
         duration_min=dur[0] if dur else None,
         duration_max=dur[1] if dur else None,
         remote=_check_remote(data.get("remote"), text),
-        part_time=data.get("part_time"),
-        location=data.get("location"),
+        # The model answers full-time for most listings that never say so; only the text decides.
+        part_time=g.part_time_from_text(text),
+        location=g.clean_str(data.get("location")),
         eligible_branches=_clean_branches(data.get("eligible_branches"), text),
-        skills=sorted({s.strip().lower() for s in data.get("skills") or [] if s and s.strip()}),
-        deadline=_parse_date(data.get("deadline")),
-        # Only the text decides "closed": small models mark open listings closed too often.
-        is_open=False if _CLOSED_TEXT.search(text) else (True if data.get("is_open") is True else None),
+        skills=sorted({s.strip().lower() for s in _as_list(data.get("skills")) if isinstance(s, str) and s.strip()}),
+        # Accept "15 March 2027" as well as ISO, but only a date the text gives after a
+        # deadline cue; a missing year is never filled in.
+        deadline=g.ground_deadline(data.get("deadline"), text),
+        # Only the text decides open/closed: the model says "open" for most listings that never say so.
+        is_open=g.open_status_from_text(text),
     )
 
 

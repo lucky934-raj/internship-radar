@@ -10,6 +10,7 @@ help:
 	@echo "make seed    - extract + embed + store the 16 seed listings"
 	@echo "make run     - start the app at http://localhost:8000"
 	@echo "make test    - run unit tests"
+	@echo "make eval    - replay recorded LLM outputs through the extractor (no Ollama needed)"
 
 setup:
 	python3 -m venv .venv
@@ -33,4 +34,8 @@ run:
 test:
 	$(PY) -m pytest -q
 
-.PHONY: help setup db model seed run test
+eval:
+	$(PY) -m eval.eval_extraction eval/fixtures/extraction_gold.jsonl --recorded-only \
+		--expect-unrecorded eval/recordings/unrecorded.txt
+
+.PHONY: help setup db model seed run test eval

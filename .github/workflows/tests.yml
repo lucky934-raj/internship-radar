@@ -9,4 +9,20 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pytest numpy
-      - run: pytest -q
+      - name: Unit tests (no LLM, no database)
+        run: pytest -q
+      # Replays the committed llama3.2:3b outputs through the current extraction and
+      # eligibility code. It fails on stale recordings (prompt/schema changed without
+      # re-recording), label-format errors or crashes. It deliberately does NOT fail on
+      # metric values: the gold labels are not yet human-reviewed, so no threshold is set.
+      - name: Extraction replay check (no Ollama)
+        run: >
+          python -m eval.eval_extraction eval/fixtures/extraction_gold.jsonl
+          --recorded-only --expect-unrecorded eval/recordings/unrecorded.txt
+          --report replay_report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay-report
+          path: replay_report.json
+          if-no-files-found: ignore

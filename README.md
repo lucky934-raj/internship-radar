@@ -23,18 +23,19 @@ resume / query ──► embedding ──► nearest 50 listings ──► eligi
 question ──► tool-calling agent (search_listings, get_listing, check_eligibility) ──► answer
 ```
 
-- **Structured extraction** (`app/extract.py`): the LLM must answer in a fixed JSON
-  schema. It only *copies* pay and duration text; deterministic parsers
-  (`app/normalize.py`) convert it to INR/month and months. Copied text that does
-  not appear in the listing is discarded, so made-up stipends never get stored.
+- **Structured extraction** (`app/extract.py`, `app/grounding.py`): the LLM must answer
+  in a fixed JSON schema. It only *copies* pay and duration text; deterministic parsers
+  (`app/normalize.py`) convert it to INR/month and months. Every field the model returns
+  is then checked against the listing text; a value that cannot be grounded becomes
+  "not stated" (see [Extraction reliability](#extraction-reliability)).
 - **Eligibility** (`app/eligibility.py`): branch, date window, pay floor, remote,
   still-open. Each is yes / no / unknown; only a definite "no" removes a listing.
 - **Ranking** (`app/ranking.py`): semantic similarity + skill overlap + pay, with a
   one-line reason per match.
 - **Agent** (`app/agent.py`): answers questions like "remote ML roles I can do during
   the semester" by calling tools, and answers only from tool results.
-- **Evaluation** (`eval/`): field-level extraction accuracy on hand-labelled listings,
-  and Recall@5 / MRR for matching.
+- **Evaluation** (`eval/`): replayable extraction evaluation (field- and decision-level,
+  no Ollama needed) and Recall@5 / MRR for matching.
 
 ## Run it locally
 
@@ -62,31 +63,162 @@ Example request to `POST /match`:
  "query": "remote machine learning internship"}
 ```
 
+## Extraction reliability
+
+A wrong "no" hides a listing a student could have applied to, so the extractor is
+built around one rule: **a value the listing text does not support becomes "not
+stated" (unknown), never a guess and never "no".** Eligibility only removes a
+listing on a definite "no", so a validation failure can never exclude anyone.
+
+Four improvements, chosen from a measured baseline of `main` (see below):
+
+1. **Branch scope is never broadened.** "Any branch" means anyone; "any engineering
+   branch" (or "B.E./B.Tech students from any branch") means engineering branches only;
+   "circuit branches (ECE, EEE)" means exactly ECE and EEE. A branch name is kept only if
+   it appears in the text as whole words in an eligibility context ("open to",
+   "B.Tech in", "... students"). Short codes such as IT, CS, ME must be upper case unless
+   the whole listing is in capitals, so "build it with Python" or "an IT services
+   company" never becomes an IT-only restriction. If the model names a branch the text
+   cannot confirm, the whole branch list becomes "not stated" rather than a narrower
+   (wrongly excluding) list. "All branches except Civil" is unknown, not "anyone".
+2. **`is_open` comes from the text only.** Closed only on explicit wording ("position has
+   been filled", "no longer accepting applications"); open only on explicit wording.
+   On `main`, the model's invented "open" was kept in 10 of 11 cases.
+3. **`part_time` comes from the text only**, ignoring "full-time" that describes a degree
+   ("enrolled in a full-time M.Tech program") and listings offering both modes.
+4. **Deadlines must be grounded.** Written dates ("15 March 2027") are read, but a date
+   counts only if it is the single date after a deadline cue ("apply by", "last date",
+   "applications close") in the same clause. A missing year is never filled in, posting
+   and start dates are not deadlines, and ambiguous numeric dates (05/01/2027) are not
+   guessed. Copied pay text must also match as a whole number (`50,000` is not accepted
+   from `1,50,000`).
+
+A mixed work arrangement ("1 month onsite training, then remote") is also left unknown.
+No database or schema change was needed: the existing `eligible_branches` column holds
+the markers documented in `app/extract.py`.
+
 ## Evaluate
 
+The extraction evaluation and all tests run without Ollama:
+
 ```bash
-cp eval/labels.example.jsonl eval/labels.jsonl      # then add 50 hand-labelled listings
-python -m eval.eval_extraction eval/labels.jsonl
+make test                                   # all unit tests, no LLM or database
+make eval                                   # replay the recorded LLM outputs, print metrics
+.venv/bin/python -m eval.compare eval/reports/before_main_6fb10fd.json eval/reports/after_grounding.json
+```
+
+How the extraction evaluation works:
+
+- **Gold labels**: `eval/fixtures/extraction_gold.jsonl`, 31 listings: 16 summaries of
+  real listings (`real_summary`) and 15 synthetic edge cases (`synthetic_adversarial`).
+  Branch eligibility is labelled as `unrestricted` / `restricted` (categories + named
+  branches) / `not_stated`, kept separate on purpose.
+- **Record/replay** (`eval/replay.py`): each model call is keyed by
+  sha256(model + messages + schema) and its raw output stored in
+  `eval/recordings/llama3.2_3b.jsonl`. Replay feeds the same outputs to the current
+  code, so before/after runs differ only in code. A changed prompt or schema changes the
+  key, and replay fails instead of silently re-running the model.
+- **Only 24 of the 31 listings have recorded outputs.** The other 7 (listed in
+  `eval/recordings/unrecorded.txt`) were never run through the model, and no output was
+  fabricated for them. They are covered by `tests/test_extract_unrecorded.py`, which
+  feeds explicitly hand-written model outputs (each containing the mistake the case
+  targets) through the real validation code and checks the result against the gold label.
+- **Metrics** (`eval/metrics.py`), always reported together with sample counts and
+  Wilson 95% intervals:
+  - *false-exclusion rate* (primary safety metric): the system says "no" where the gold
+    answer is yes or unknown;
+  - *false-inclusion rate*, *decision accuracy*, *decision coverage* (how often a definite
+    gold answer gets a definite prediction) and *unknown rate*;
+  - field *coverage* and *hallucination rate* (a value where the text states none).
+
+  An `all_unknown` reference row is always printed: it has zero false exclusions and zero
+  coverage, so a system that answers "unknown" to everything cannot look good.
+  Decisions are scored for fixed probe students (10 branches, 2 date windows, 2 pay
+  floors, remote-only) using reference rules in `eval/reference.py`, written
+  independently of `app/eligibility.py`.
+
+Your own private labels and matching evaluation (as before; `eval/labels.jsonl` and
+`eval/students.jsonl` are git-ignored):
+
+```bash
+cp eval/labels.example.jsonl eval/labels.jsonl      # then add hand-labelled listings
+python -m eval.eval_extraction eval/labels.jsonl --mode live     # needs Ollama; stores nothing
 python -m eval.eval_matching eval/students.jsonl
 ```
 
+To record outputs for new labelled listings (needs Ollama), use
+`python -m eval.eval_extraction <labels.jsonl> --mode record`; only missing outputs are
+recorded, and a failed call fails the run instead of being stored.
+
+CI (`.github/workflows/tests.yml`) runs all unit tests and the replay check. The replay
+check fails on stale recordings, label-format errors or crashes. It does **not** enforce
+any metric threshold, because the gold labels have not yet been human-reviewed.
+
 ## Results
 
-_Fill in after running the evaluations. Only report numbers you measured._
+Provisional; see the caveat below.
+
+
+**Evaluation-set performance, not production accuracy.** All 31 gold labels are
+`reviewed: false`: they, the synthetic cases and the rules were written by the same
+author, and the owner has not finished reviewing them. Same 24 llama3.2:3b recordings
+for both columns; "before" is `main@6fb10fd`'s `app/` code, "after" this branch.
+
+| 24 recorded listings (16 real, 8 synthetic) | before (`main`) | after |
+|---|---|---|
+| False exclusion | 4/313 (1.3%) | 0/313 |
+| False inclusion | 4/71 (5.6%) | 0/71 |
+| Decision accuracy | 361/384 (94.0%) | 382/384 (99.5%) |
+| Decision coverage | 169/175 (96.6%) | 173/175 (98.9%) |
+| Unknown rate | 194/384 (50.5%) | 211/384 (54.9%) |
+| Field coverage | 123/130 (94.6%) | 128/130 (98.5%) |
+| Field hallucination | 24/147 (16.3%) | 0/128 (0.0%) |
+
+On the 16 real summaries alone: false exclusion 2/222 → 0/222, false inclusion 2/34 → 0/34,
+accuracy 94.9% → 99.2%,
+field hallucination 15/89 → 0/76. The model's raw output, without any validation but scored
+by the same eligibility rules, has an 11.5% false-exclusion rate (36/313) on the same probes, which is what the validation layer exists
+to prevent. The unknown rate rises on purpose: invented "open" and "full-time" values
+now show as unknown. Full reports: `eval/reports/`.
 
 | Metric | Value |
 |---|---|
-| Listings indexed | |
-| Extraction accuracy (field-level, N labelled) | |
-| Matching Recall@5 / MRR (N test students) | |
-| Users | |
+| Listings indexed | 16 seed listings (no larger crawl measured) |
+| Extraction (24 recorded of 31 labelled listings) | see the table above; provisional |
+| Matching Recall@5 / MRR (N test students) | not yet measured |
+| Users | not yet measured |
+
+## Known limitations
+
+- **Small, author-written evaluation set.** 24 scored listings. The synthetic 100% mostly
+  shows the rules handle the cases they were written for; the real summaries matter more.
+  Some rules (IBM's "B.Tech ... any branch", Salesforce's listed circuit branches, the
+  Incubyte mixed arrangement) were set by owner decisions on listings that are in this
+  set, so those gains are in-sample.
+- **Gold decisions for window, pay, remote and open** reuse `app/eligibility.py` (only
+  branch decisions have an independent reference). Those functions were not changed, so
+  before/after is fair, but a bug in them would not be detected.
+- **Safety costs information.** If the model expands an abbreviation the text does not
+  contain ("ECE" → "Electronics and Communication Engineering"), the whole branch list
+  becomes unknown. Lower-case "cs"/"it" in ordinary text is not trusted.
+- **Not handled:** stitched duration text (left unknown), batch/graduation-year limits,
+  negations other than "not (a) part-time", and student branches outside the known
+  vocabulary (always treated as unknown, never guessed; e.g. "Mathematics and Computing").
+- **Stored rows are not re-extracted.** Listings already in the database keep `main`'s
+  extraction until `make seed` re-runs it (needs Ollama). Generic stored entries such as
+  "Engineering" or "STEM" are now read as unknown.
+- `eval/eval_matching.py` still uses today's date, so its results are not reproducible
+  across days.
 
 ## Project layout
 
 ```
 app/       models, normalize, eligibility, ranking, extract, llm, embed, db, service, agent, api, ingest
 app/static the web page (served at /)
-eval/      metrics + extraction and matching evaluations
+eval/      metrics, reference semantics, record/replay, extraction and matching evaluations
+eval/fixtures/    31 gold-labelled listings (16 real summaries + 15 synthetic edge cases)
+eval/recordings/  recorded llama3.2:3b outputs (24 listings) for replay
+eval/reports/     before/after evaluation reports
 db/        Postgres schema (pgvector)
 tests/     unit tests for the core logic (no LLM or database needed)
 ```

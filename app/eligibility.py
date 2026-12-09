@@ -6,6 +6,7 @@ would throw away good options.
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Optional
 
@@ -13,28 +14,74 @@ from .models import Listing, StudentProfile
 
 YES, NO, UNKNOWN = "yes", "no", "unknown"
 
-# Words that mean "any branch is fine"
-_OPEN_WORDS = {"any", "all", "all branches", "any branch", "engineering", "any discipline", "stem"}
-
-# Common ways listings name branches -> one canonical name
-_ALIASES = {
-    "cs": "computer science", "cse": "computer science", "computer engineering": "computer science",
-    "software engineering": "computer science", "it": "information technology",
-    "ece": "electronics", "eee": "electrical", "ee": "electrical",
-    "circuit branches": "circuit", "civil engineering": "civil", "ce": "civil",
-    "mech": "mechanical", "me": "mechanical",
+# Canonical branch -> the ways listings and students write it
+_SYNONYMS = {
+    "computer science": ["cs", "cse", "computer science", "computer engineering", "software engineering",
+                         "computer science and engineering"],
+    "information technology": ["it", "information technology"],
+    "electronics": ["ece", "electronics", "electronics and communication"],
+    "electrical": ["ee", "eee", "electrical", "electrical and electronics"],
+    "civil": ["ce", "civil"],
+    "mechanical": ["me", "mech", "mechanical"],
+    "chemical": ["che", "chemical"],
+    "engineering physics": ["engineering physics"],     # so 'physics' alone does not match it
 }
-_CIRCUIT = {"computer science", "information technology", "electronics", "electrical", "circuit"}
+_ALIASES = {a: canon for canon, aliases in _SYNONYMS.items() for a in aliases}
+_ALIASES_LONGEST_FIRST = sorted(_ALIASES, key=len, reverse=True)
+# Words that say nothing about a branch on their own. Main's extractor could store
+# them (e.g. "Engineering" from a job title); they now mean "unknown", never "no".
+_GENERIC = {"engineering", "stem", "science", "technology", "any", "all"}
+_CIRCUIT = {"computer science", "information technology", "electronics", "electrical"}
+_ENGINEERING = set(_SYNONYMS) | {"aerospace", "biotechnology", "metallurgy", "production", "industrial",
+                                 "instrumentation", "engineering physics"}
+# Student branches we recognise as outside engineering. Anything else is
+# unrecognised, and we never guess whether it falls inside a category.
+_NON_ENGINEERING = {"mathematics", "physics", "chemistry", "biology", "statistics", "economics",
+                    "design", "commerce", "management", "humanities"}
+
+
+def _norm(s: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", s.lower().replace("&", " and ")).split())
 
 
 def _canon(branch: str) -> str:
-    b = branch.strip().lower()
+    """'CSE' -> 'computer science', 'Civil Engineering' -> 'civil'."""
+    b = _norm(branch)
+    if b in _ALIASES:
+        return _ALIASES[b]
+    b = b.removesuffix(" engineering")
     return _ALIASES.get(b, b)
 
 
-def _is_open(b: str) -> bool:
-    """'Any engineering branch', 'all branches' mean anyone can apply."""
-    return b in _OPEN_WORDS or b.startswith(("any ", "all "))
+def _names(item: str, branch: str) -> bool:
+    """Does a listing item ('Bachelors in Computer Science', 'B.Tech in CSE') name this branch?
+
+    Whole words only ('chemical' is not named by 'Biochemical Engineering'), and the
+    longest alias wins ('Electrical and Electronics' names electrical, not electronics).
+    """
+    rest = f" {_norm(item)} "
+    named = set()
+    for alias in _ALIASES_LONGEST_FIRST:
+        if f" {alias} " in rest:
+            named.add(_ALIASES[alias])
+            rest = rest.replace(f" {alias} ", " | ")
+    if branch in named:
+        return True
+    # branches outside the alias table ('statistics') still match as whole words
+    return branch not in _SYNONYMS and f" {branch} " in rest
+
+
+def _is_any_branch(b: str) -> bool:
+    """'any branch', 'all disciplines': anyone can apply. 'any engineering branch' is not this."""
+    return b in ("any", "all") or (b.startswith(("any ", "all ")) and "engineering" not in b)
+
+
+def _is_any_engineering(b: str) -> bool:
+    return re.match(r"(any|all) (engineering\b|\w+ of engineering\b)", b) is not None
+
+
+def _is_circuit(b: str) -> bool:
+    return re.search(r"\bcircuit(al)?\b", b) is not None
 
 
 def _is_vague(b: str) -> bool:
@@ -43,17 +90,24 @@ def _is_vague(b: str) -> bool:
 
 
 def branch_check(listing: Listing, profile: StudentProfile) -> str:
-    branches = [_canon(b) for b in listing.eligible_branches if b.strip()]
-    if not branches:
+    """yes / no / unknown for the student's branch. See app/extract.py for the list markers."""
+    items = [_norm(b) for b in listing.eligible_branches if _norm(b) not in _GENERIC and b.strip()]
+    if not items:
         return UNKNOWN
-    if any(_is_open(b) for b in branches):
+    if any(_is_any_branch(b) for b in items):
         return YES
     mine = _canon(profile.branch)
-    if any(mine == b or mine in b for b in branches):  # "bachelors in computer science"
+    if any(_names(b, mine) for b in items):
         return YES
-    if "circuit" in branches and mine in _CIRCUIT:
+    categories = [(_CIRCUIT, any(_is_circuit(b) for b in items)),
+                  (_ENGINEERING, any(_is_any_engineering(b) for b in items))]
+    if any(listed and mine in members for members, listed in categories):
         return YES
-    if any(_is_vague(b) for b in branches):
+    if any(_is_vague(b) for b in items):
+        return UNKNOWN
+    if mine not in _ENGINEERING | _NON_ENGINEERING:
+        # Unrecognised student branch (e.g. "Mathematics and Computing"): we cannot tell
+        # whether a listing's names or categories cover it, so never a definite "no".
         return UNKNOWN
     return NO
 
