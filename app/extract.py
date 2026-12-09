@@ -2,7 +2,8 @@
 
 The LLM is forced to return JSON matching EXTRACTION_SCHEMA. It only
 copies the pay and duration text; normalize.py turns that into numbers,
-and copied text that is not actually in the listing is thrown away.
+and copied text that is not actually in the listing is thrown away (for pay, the
+amount is then taken from the text itself when exactly one is stated).
 
 Every other field is checked against the text too (grounding.py). A value that
 cannot be grounded becomes "not stated", which eligibility treats as unknown,
@@ -195,7 +196,9 @@ def to_listing(data: dict, source_url: str, text: str) -> Listing:
     # Guard against hallucination: the copied text must really appear in the listing,
     # as a whole unit ("5,000/month" is not found inside "50,000/month").
     if stipend_text and not g.appears(stipend_text, text):
-        stipend_text = None
+        # The model misquoted the pay (e.g. Rs. 80,000 for a listed Rs. 50,000). Take the
+        # amount from the text itself if exactly one is stated; otherwise it stays unknown.
+        stipend_text = g.stipend_from_text(text, parse_stipend)
     if duration_text and not g.appears(duration_text, text):
         duration_text = None
     pay = parse_stipend(stipend_text)
