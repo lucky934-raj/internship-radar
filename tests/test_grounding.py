@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 
 from app import grounding as g
+from app.normalize import parse_stipend
 
 
 @pytest.mark.parametrize("value, expected", [
@@ -128,3 +129,34 @@ def test_part_time_from_text(text, expected):
 ])
 def test_open_status_from_text(text, expected):
     assert g.open_status_from_text(text) is expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Stipend: Rs. 50,000/month. 3 months.", "Rs. 50,000/month"),
+    ("Stipend: Rs. 50,000/month. Joining bonus Rs. 80,000/month for 2 months.", "Rs. 50,000/month"),
+    ("Stipend Rs. 40,000 per month. PPO CTC Rs. 18 LPA.", "Rs. 40,000 per month"),
+    ("Stipend: Rs. 1,50,000/month.", "Rs. 1,50,000/month"),
+    ("Pay: INR 28-40k per month.", "INR 28-40k per month"),
+    ("Rs. 4.8L - 6L per year. Remote.", "Rs. 4.8L - 6L per year"),
+    ("RS. 25,000 PER MONTH. OPEN TO ECE.", "RS. 25,000 PER MONTH"),
+    ("Rs. 30,000/month for UG, Rs. 50,000/month for PG.", None),      # two amounts: not guessed
+    ("Stipend: Rs. 50,000.", None),                                   # no period
+    ("Stipend of fifty thousand rupees per month.", None),            # words
+    ("Stipend: 50,000/month.", None),                                 # no currency marker
+    ("Remote. 3 months. Apply by 2027-01-31.", None),
+])
+def test_stipend_from_text(text, expected):
+    assert g.stipend_from_text(text, parse_stipend) == expected
+
+
+def test_stipend_fallback_prefers_the_pay_sentence():
+    text = "Rs. 2,000 per month internet support. Stipend: Rs. 35,000 per month."
+    assert g.stipend_from_text(text, parse_stipend) == "Rs. 35,000 per month"
+
+
+def test_stipend_fallback_survives_absurd_input():
+    import time
+    t0 = time.perf_counter()
+    text = "Rs. " + "1," * 5000 + "0 per month " * 200 + "Rs." * 3000
+    g.stipend_from_text(text, parse_stipend)          # must not raise (float overflow) or hang
+    assert time.perf_counter() - t0 < 0.5

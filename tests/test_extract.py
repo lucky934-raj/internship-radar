@@ -35,10 +35,20 @@ def test_extract_happy_path():
     assert listing.skills == ["python", "pytorch"]
 
 
-def test_hallucinated_pay_is_dropped():
-    # The model invents a stipend that is not in the text: it must be ignored.
+def test_invented_pay_is_replaced_by_the_amount_in_the_text():
+    # The model invents a stipend that is not in the text: it is ignored, and the one
+    # amount the listing states is used instead (it used to become "not stated").
     listing = to_listing(reply(stipend_text="₹80,000/month"), "u", TEXT)
-    assert listing.stipend_min is None
+    assert (listing.stipend_min, listing.stipend_max) == (50000, 50000)
+
+
+def test_invented_pay_stays_unknown_when_the_text_is_ambiguous_or_silent():
+    two = "Example - Intern. Rs. 30,000/month for UG, Rs. 50,000/month for PG. Remote."
+    assert to_listing(reply(stipend_text="Rs. 80,000/month"), "u", two).stipend_min is None
+    silent = "Example - Intern. Remote. 3 months."
+    assert to_listing(reply(stipend_text="Rs. 80,000/month"), "u", silent).stipend_min is None
+    bonus_only = "Example - Intern. Remote. Joining bonus Rs. 20,000/month for 3 months."
+    assert to_listing(reply(stipend_text="Rs. 80,000/month"), "u", bonus_only).stipend_min is None
 
 
 def test_bad_date_and_blank_fields():
@@ -227,7 +237,8 @@ def test_part_time_and_open_status_come_from_the_text():
 def test_copied_pay_must_match_as_a_whole_number():
     # Indian grouping: "50,000/month" is a plain substring of "1,50,000/month" (main accepted it as 50k)
     text = "Example - Intern. Stipend: Rs. 1,50,000/month. 3 months."
-    assert to_listing(reply(stipend_text="50,000/month"), "u", text).stipend_min is None
+    # the partial copy is rejected; the fallback reads the full amount from the text
+    assert to_listing(reply(stipend_text="50,000/month"), "u", text).stipend_min == 150000
     assert to_listing(reply(stipend_text="Rs. 1,50,000/month"), "u", text).stipend_min == 150000
 
 

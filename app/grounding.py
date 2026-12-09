@@ -246,3 +246,48 @@ def open_status_from_text(text: str) -> Optional[bool]:
     if _OPEN_TEXT.search(text):
         return True
     return None
+
+
+# --- stipend fallback ---------------------------------------------------------
+# Used only when the model's copied pay text is not in the listing: the amount is
+# then looked up in the text itself. One unambiguous amount or nothing.
+
+_AMOUNT = r"\d[\d,]{0,11}(?:\.\d{1,2})?\s*(?:lakhs?|lacs?|lpa|k|l)?\b"   # bounded: no float overflow
+_MONEY = re.compile(
+    r"(?:₹|\brs\b\.?|\binr\b)\s*" + _AMOUNT +
+    r"(?:\s*(?:-|–|—|\bto\b)\s*(?:₹|\brs\b\.?|\binr\b)?\s*" + _AMOUNT + r")?"
+    r"(?:\s*(?:/\s*(?:month|mo|year|yr|annum)\b|per\s+(?:month|year|annum)\b|a\s+month\b|monthly\b|p\.?a\b\.?))?",
+    re.I)
+_PAY_CUE = re.compile(r"(?i)\b(stipend|salary|pay|paid|compensation|remuneration)\b")
+_NOT_STIPEND = re.compile(r"(?i)\b(bonus|ctc|ppo|pre-?placement|reimburse\w*|allowance|relocation|fees?|"
+                          r"deposit|incentives?)\b")
+# Sentence ends; "Rs." is an abbreviation, not the end of a sentence.
+_SENTENCE_END = re.compile(r"(?<![Rr][Ss])(?<!RS)[.;!?](?=\s)|\n")
+
+
+def _sentence_around(text: str, start: int, end: int) -> str:
+    a = 0
+    for m in _SENTENCE_END.finditer(text, 0, start):
+        a = m.end()
+    m = _SENTENCE_END.search(text, end)
+    return text[a:m.start() if m else len(text)]
+
+
+def stipend_from_text(text: str, parse) -> Optional[str]:
+    """The listing's own pay text, if exactly one monthly-convertible amount is stated.
+
+    `parse` is normalize.parse_stipend. Amounts in a sentence about a bonus, CTC/PPO,
+    fees or allowances are ignored; amounts in a sentence that says stipend/salary/pay
+    are preferred. Two different amounts, no period, or amounts in words -> None.
+    """
+    found = []
+    for m in _MONEY.finditer(text):
+        p = parse(m.group(0))
+        if not p or p["monthly_min"] is None:
+            continue
+        sentence = _sentence_around(text, m.start(), m.end())
+        if _NOT_STIPEND.search(sentence):
+            continue
+        found.append((m.group(0).strip(), (p["monthly_min"], p["monthly_max"]), bool(_PAY_CUE.search(sentence))))
+    pool = [f for f in found if f[2]] or found
+    return pool[0][0] if len({f[1] for f in pool}) == 1 else None
