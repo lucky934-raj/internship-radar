@@ -3,7 +3,7 @@
 The LLM is forced to return JSON matching EXTRACTION_SCHEMA. It only
 copies the pay and duration text; normalize.py turns that into numbers,
 and copied text that is not actually in the listing is thrown away (for pay, the
-amount is then taken from the text itself when exactly one is stated).
+amount is checked by value, so a reworded amount still counts; see grounding.ground_pay).
 
 Every other field is checked against the text too (grounding.py). A value that
 cannot be grounded becomes "not stated", which eligibility treats as unknown,
@@ -195,10 +195,10 @@ def to_listing(data: dict, source_url: str, text: str) -> Listing:
     duration_text = g.clean_str(data.get("duration_text"))
     # Guard against hallucination: the copied text must really appear in the listing,
     # as a whole unit ("5,000/month" is not found inside "50,000/month").
-    if stipend_text and not g.appears(stipend_text, text):
-        # The model misquoted the pay (e.g. Rs. 80,000 for a listed Rs. 50,000). Take the
-        # amount from the text itself if exactly one is stated; otherwise it stays unknown.
-        stipend_text = g.stipend_from_text(text, parse_stipend)
+    # Pay is checked by value, so a reworded but correct amount is kept, a misquoted one
+    # is replaced by the listing's own amount (if exactly one), and a bonus or CTC copied
+    # as the stipend is not used. The stored text is always the listing's own wording.
+    stipend_text = g.ground_pay(stipend_text, text, parse_stipend)
     if duration_text and not g.appears(duration_text, text):
         duration_text = None
     pay = parse_stipend(stipend_text)
@@ -221,7 +221,9 @@ def to_listing(data: dict, source_url: str, text: str) -> Listing:
         part_time=g.part_time_from_text(text),
         location=g.clean_str(data.get("location")),
         eligible_branches=_clean_branches(data.get("eligible_branches"), text),
-        skills=sorted({s.strip().lower() for s in _as_list(data.get("skills")) if isinstance(s, str) and s.strip()}),
+        # clean_str drops the "null"/"n/a" strings small models put in lists
+        skills=sorted({g.clean_str(s).lower() for s in _as_list(data.get("skills"))
+                       if isinstance(s, str) and g.clean_str(s)}),
         # Accept "15 March 2027" as well as ISO, but only a date the text gives after a
         # deadline cue; a missing year is never filled in.
         deadline=g.ground_deadline(data.get("deadline"), text),

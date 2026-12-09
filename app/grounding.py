@@ -248,15 +248,24 @@ def open_status_from_text(text: str) -> Optional[bool]:
     return None
 
 
-# --- stipend fallback ---------------------------------------------------------
-# Used only when the model's copied pay text is not in the listing: the amount is
-# then looked up in the text itself. One unambiguous amount or nothing.
+# --- pay grounding -------------------------------------------------------------
+# The model's pay text is checked by VALUE (amount + period), not only by wording:
+# "Rs. 4.8L-6L annually" is accepted for a listing that says "4.8 to 6 lakh per
+# annum", because both mean Rs. 40,000-50,000 a month. What gets stored is always
+# the listing's own text. An amount that belongs to a bonus, CTC/PPO, fee or
+# allowance is never the stipend, even when the model copied it exactly.
 
 _AMOUNT = r"\d[\d,]{0,11}(?:\.\d{1,2})?\s*(?:lakhs?|lacs?|lpa|k|l)?\b"   # bounded: no float overflow
+_CURRENCY = r"(?:₹|\brs\b\.?|\binr\b)"
+_TO = r"\s*(?:-|–|—|\bto\b)\s*"
+_PERIOD = (r"(?:\s*(?:/\s*(?:month|mo|year|yr|annum)\b|per\s+(?:month|year|annum)\b|a\s+month\b|"
+           r"monthly\b|annually\b|p\.?a\b\.?))")
 _MONEY = re.compile(
-    r"(?:₹|\brs\b\.?|\binr\b)\s*" + _AMOUNT +
-    r"(?:\s*(?:-|–|—|\bto\b)\s*(?:₹|\brs\b\.?|\binr\b)?\s*" + _AMOUNT + r")?"
-    r"(?:\s*(?:/\s*(?:month|mo|year|yr|annum)\b|per\s+(?:month|year|annum)\b|a\s+month\b|monthly\b|p\.?a\b\.?))?",
+    # with a currency sign: "Rs. 50,000/month", "INR 28-40k per month"
+    _CURRENCY + r"\s*" + _AMOUNT + r"(?:" + _TO + _CURRENCY + r"?\s*" + _AMOUNT + r")?" + _PERIOD + r"?"
+    # without one, a pay period or a lakh unit is required: "25k per month", "4.8 to 6 lakh per annum"
+    r"|" + _AMOUNT + r"(?:" + _TO + _AMOUNT + r")?" + _PERIOD +
+    r"|" + _AMOUNT + r"(?:" + _TO + _AMOUNT + r")?\s*(?:lakhs?|lacs?|lpa)\b" + _PERIOD + r"?",
     re.I)
 _PAY_CUE = re.compile(r"(?i)\b(stipend|salary|pay|paid|compensation|remuneration)\b")
 _NOT_STIPEND = re.compile(r"(?i)\b(bonus|ctc|ppo|pre-?placement|reimburse\w*|allowance|relocation|fees?|"
@@ -265,29 +274,101 @@ _NOT_STIPEND = re.compile(r"(?i)\b(bonus|ctc|ppo|pre-?placement|reimburse\w*|all
 _SENTENCE_END = re.compile(r"(?<![Rr][Ss])(?<!RS)[.;!?](?=\s)|\n")
 
 
-def _sentence_around(text: str, start: int, end: int) -> str:
+def _sentence_bounds(text: str, start: int, end: int) -> tuple[int, int]:
     a = 0
     for m in _SENTENCE_END.finditer(text, 0, start):
         a = m.end()
     m = _SENTENCE_END.search(text, end)
-    return text[a:m.start() if m else len(text)]
+    return a, (m.start() if m else len(text))
+
+
+def _sentence_around(text: str, start: int, end: int) -> str:
+    a, b = _sentence_bounds(text, start, end)
+    return text[a:b]
+
+
+def _pay_role(text: str, start: int, end: int) -> Optional[str]:
+    """"pay", "other" (bonus, CTC, fee...) or None, from the nearest cue word.
+
+    The last cue before the amount in its sentence decides ("Stipend Rs. 50,000 with a
+    PPO opportunity" is pay); with none before it, the first cue after it does
+    ("Rs. 2,000 per month internet allowance" is other).
+    """
+    a, b = _sentence_bounds(text, start, end)
+
+    def cues(chunk):
+        found = [(m.start(), "pay") for m in _PAY_CUE.finditer(chunk)]
+        found += [(m.start(), "other") for m in _NOT_STIPEND.finditer(chunk)]
+        return sorted(found)
+
+    before, after = cues(text[a:start]), cues(text[end:b])
+    if before:
+        return before[-1][1]
+    return after[0][1] if after else None
+
+
+def _monthly(text: str, parse) -> Optional[tuple]:
+    try:
+        p = parse(text)
+    except (ValueError, OverflowError):
+        return None
+    return (p["monthly_min"], p["monthly_max"]) if p and p["monthly_min"] is not None else None
+
+
+def _pay_candidates(text: str, parse) -> list[tuple[str, tuple, bool]]:
+    """(listing text, monthly value, said to be pay) for every stipend-like amount."""
+    out = []
+    for m in _MONEY.finditer(text):
+        value = _monthly(m.group(0), parse)
+        if not value:
+            continue
+        role = _pay_role(text, m.start(), m.end())
+        if role == "other":
+            continue
+        # a bare number with no currency sign and no pay word ("50,000 users per month") is not pay
+        if role != "pay" and not re.match(_CURRENCY, m.group(0), re.I):
+            continue
+        out.append((m.group(0).strip(), value, role == "pay"))
+    return out
+
+
+def _find_copy(phrase: str, text: str) -> Optional[re.Match]:
+    """Where the model's copied phrase sits in the text (same rules as appears())."""
+    words = phrase.split()
+    if not words:
+        return None
+    body = r"\s+".join(re.escape(w) for w in words)
+    return re.search(r"(?<![A-Za-z0-9])(?<![0-9][,.])" + body + r"(?![A-Za-z0-9])(?![,.][0-9])", text, re.I)
 
 
 def stipend_from_text(text: str, parse) -> Optional[str]:
     """The listing's own pay text, if exactly one monthly-convertible amount is stated.
 
-    `parse` is normalize.parse_stipend. Amounts in a sentence about a bonus, CTC/PPO,
-    fees or allowances are ignored; amounts in a sentence that says stipend/salary/pay
-    are preferred. Two different amounts, no period, or amounts in words -> None.
+    Amounts said to be pay are preferred. Two different amounts, no period, or
+    amounts in words -> None.
     """
-    found = []
-    for m in _MONEY.finditer(text):
-        p = parse(m.group(0))
-        if not p or p["monthly_min"] is None:
-            continue
-        sentence = _sentence_around(text, m.start(), m.end())
-        if _NOT_STIPEND.search(sentence):
-            continue
-        found.append((m.group(0).strip(), (p["monthly_min"], p["monthly_max"]), bool(_PAY_CUE.search(sentence))))
+    found = _pay_candidates(text, parse)
     pool = [f for f in found if f[2]] or found
     return pool[0][0] if len({f[1] for f in pool}) == 1 else None
+
+
+def ground_pay(model_text: Optional[str], text: str, parse) -> Optional[str]:
+    """The pay text to store, taken from the listing, or None.
+
+    1. The model copied it exactly, and it is not a bonus/CTC/fee amount -> keep it.
+    2. Its value (monthly amount + period) equals an amount the listing states as pay
+       -> that amount, in the listing's own words (handles paraphrases).
+    3. Otherwise the listing's one unambiguous amount, if any (handles invented values).
+    `parse` is normalize.parse_stipend.
+    """
+    if not model_text:
+        return None
+    copy = _find_copy(model_text, text)
+    if copy and _pay_role(text, copy.start(), copy.end()) != "other":
+        return model_text
+    wanted = _monthly(model_text, parse)
+    if wanted:
+        for span, value, _ in _pay_candidates(text, parse):
+            if value == wanted:
+                return span
+    return stipend_from_text(text, parse)

@@ -142,7 +142,9 @@ def test_open_status_from_text(text, expected):
     ("Rs. 30,000/month for UG, Rs. 50,000/month for PG.", None),      # two amounts: not guessed
     ("Stipend: Rs. 50,000.", None),                                   # no period
     ("Stipend of fifty thousand rupees per month.", None),            # words
-    ("Stipend: 50,000/month.", None),                                 # no currency marker
+    ("Stipend: 50,000/month.", "50,000/month"),                       # no currency sign, but said to be pay
+    ("Our app has 50,000 users per month.", None),                    # bare number, not pay
+    ("Stipend Rs. 50,000/month with a PPO opportunity.", "Rs. 50,000/month"),   # nearest cue is 'stipend'
     ("Remote. 3 months. Apply by 2027-01-31.", None),
 ])
 def test_stipend_from_text(text, expected):
@@ -160,3 +162,28 @@ def test_stipend_fallback_survives_absurd_input():
     text = "Rs. " + "1," * 5000 + "0 per month " * 200 + "Rs." * 3000
     g.stipend_from_text(text, parse_stipend)          # must not raise (float overflow) or hang
     assert time.perf_counter() - t0 < 0.5
+
+
+@pytest.mark.parametrize("text, model, expected", [
+    # reworded but correct: accepted by value, stored in the listing's own words
+    ("Compensation ranges from 4.8 to 6 lakh per annum.", "₹4.8L–₹6L annually", "4.8 to 6 lakh per annum"),
+    ("Stipend of 25k per month.", "₹25,000/month", "25k per month"),
+    ("Stipend: 50,000/month.", "Rs 50000 per month", "50,000/month"),
+    ("Stipend: 6 lakh per annum.", "₹50,000 per month", "6 lakh per annum"),     # same value, other unit
+    # two stipends: the value picks the one the model meant
+    ("Rs. 30,000/month for UG, Rs. 50,000/month for PG.", "₹50,000 per month", "Rs. 50,000/month"),
+    # exact copies are kept as before
+    ("Stipend: Rs. 50,000/month.", "Rs. 50,000/month", "Rs. 50,000/month"),
+    ("Stipend not disclosed. Remote.", "Stipend not disclosed", "Stipend not disclosed"),
+    # invented: the listing's one amount, or nothing
+    ("Stipend: Rs. 50,000/month.", "₹80,000/month", "Rs. 50,000/month"),
+    ("Rs. 30,000/month for UG, Rs. 50,000/month for PG.", "₹80,000 per month", None),
+    ("Remote. 3 months.", "₹20,000/month", None),
+    ("Our app has 50,000 users per month. Unpaid.", "₹50,000/month", None),
+    # a CTC or bonus is never the stipend, even when copied exactly
+    ("Stipend Rs. 40,000 per month. PPO CTC 18 LPA.", "18 LPA", "Rs. 40,000 per month"),
+    ("Joining bonus Rs. 80,000. 3 months, remote.", "Rs. 80,000", None),
+    ("Stipend: Rs. 50,000/month.", None, None),       # the model said not stated: unchanged
+])
+def test_ground_pay(text, model, expected):
+    assert g.ground_pay(model, text, parse_stipend) == expected

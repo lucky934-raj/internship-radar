@@ -253,3 +253,20 @@ def test_duration_reads_the_whole_sentence():
     text = "Weekday - Software Engineer Intern. Remote. Minimum 2 months, up to 6 months. Immediate start."
     listing = to_listing(reply(stipend_text=None, duration_text="Minimum 2 months"), "u", text)
     assert (listing.duration_min, listing.duration_max) == (2, 6)
+
+
+def test_reworded_pay_is_kept_by_value():
+    text = "Example - Intern. Compensation ranges from 4.8 to 6 lakh per annum. Remote."
+    listing = to_listing(reply(stipend_text="₹4.8L–₹6L annually"), "u", text)
+    assert (listing.stipend_min, listing.stipend_max) == (40000, 50000)      # main: unknown
+
+
+def test_ctc_copied_as_the_stipend_is_not_used():
+    text = "Example - Intern. Stipend Rs. 40,000 per month. PPO CTC 18 LPA."
+    listing = to_listing(reply(stipend_text="18 LPA"), "u", text)
+    assert (listing.stipend_min, listing.stipend_max) == (40000, 40000)      # main: 150000
+
+
+def test_null_strings_are_not_skills():
+    listing = to_listing(reply(skills=["null", "Python", "N/A", " none "]), "u", TEXT)
+    assert listing.skills == ["python"]                                       # main: ['n/a', 'none', 'null', 'python']
