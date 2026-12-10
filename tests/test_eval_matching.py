@@ -135,3 +135,21 @@ def test_committed_example_runs_from_stored_embeddings_only():
     assert len(students) == 2 and all(s["example"] for s in students)
     assert meta["n_listings"] == 16 and meta["embeddings_added"] == 0
     assert set(res) == {"current", "similarity_only", "random"}
+
+
+def test_draft_matching_labels_are_complete_and_honest():
+    """Every student rates every seed listing; nothing claims to be human-reviewed."""
+    path = em.ROOT / "eval/fixtures/matching_students.jsonl"
+    rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    seed_urls = {s["source_url"] for s in json.loads((em.ROOT / "data/raw/seed_listings.json").read_text())}
+    assert len(rows) >= 10 and len({r["id"] for r in rows}) == len(rows)
+    for r in rows:
+        assert set(r["relevance"]) == seed_urls, r["id"]
+        assert r["reviewed"] is False and r["labelled_by"] == "assistant-draft"
+        assert r["split"] in ("dev", "test")
+    assert {r["split"] for r in rows} == {"dev", "test"}
+
+    def no_model(texts):
+        raise AssertionError("stored embeddings must cover every student")
+    students, res, meta = em.run(str(path), embed=no_model)
+    assert meta["embeddings_added"] == 0 and len(res["current"]) == len(rows)
