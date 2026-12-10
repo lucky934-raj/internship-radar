@@ -207,7 +207,7 @@ now show as unknown. Full reports: `eval/reports/`.
 |---|---|
 | Listings indexed | 16 seed listings (no larger crawl measured) |
 | Extraction (24 recorded of 31 labelled listings) | see the table above; provisional |
-| Matching, 12 draft-rated students × 16 listings (current weights) | Recall@5 0.750 [0.633–0.864], MRR 0.917 [0.792–1.000], NDCG@5 0.804 [0.708–0.890]; relevant listings set aside by eligibility 1/54. Similarity alone: 0.735 / 0.958 / 0.783; random: 0.457 / 0.618 / 0.351 |
+| Matching, 12 draft-rated students × 16 listings (current weights) | Recall@5 0.759 [0.647–0.867], MRR 0.917 [0.792–1.000], NDCG@5 0.798 [0.699–0.885]; relevant listings set aside by eligibility 1/59. Similarity alone: 0.737 / 0.958 / 0.776; random: 0.442 / 0.618 / 0.360 |
 | Users | not yet measured |
 
 ## Known limitations
@@ -231,7 +231,9 @@ now show as unknown. Full reports: `eval/reports/`.
   "Engineering" or "STEM" are now read as unknown.
 - **Matching ratings are an unreviewed draft.** `eval/fixtures/matching_students.jsonl`
   (12 students, all 192 student–listing pairs rated 0/1/2) was rated by the coding
-  assistant from the listing text alone, without looking at the ranker's output, and is
+  assistant from the listing text alone, without looking at the ranker's output, then
+  checked a second time against the written rubric in `eval/fixtures/matching_rubric.md`
+  (8 ratings corrected for consistency). It is
   marked `"reviewed": false, "labelled_by": "assistant-draft"`. The same party also wrote
   the ranking rules, so the numbers may be optimistic; they become real measurements only
   after a human reviews the ratings. Each student's `student` note records degree and year,
