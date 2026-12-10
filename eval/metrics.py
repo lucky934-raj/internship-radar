@@ -169,3 +169,32 @@ def reciprocal_rank(ranked: Sequence[Any], relevant: set) -> float:
         if item in relevant:
             return 1.0 / i
     return 0.0
+
+
+def ndcg_at_k(ranked: Sequence[Any], gains: dict, k: int) -> Optional[float]:
+    """Normalised discounted cumulative gain for graded relevance (e.g. 0 / 1 / 2).
+
+    The ideal ordering uses every labelled item, so a great fit that was filtered out
+    or ranked low still lowers the score. None when nothing is relevant (undefined).
+    """
+    def dcg(gs):
+        return sum((2 ** g - 1) / math.log2(i + 2) for i, g in enumerate(gs))
+
+    ideal = dcg(sorted((g for g in gains.values() if g > 0), reverse=True)[:k])
+    if ideal == 0:
+        return None
+    return dcg([gains.get(item, 0) for item in ranked[:k]]) / ideal
+
+
+def bootstrap_ci(values: Sequence[float], reps: int = 2000, seed: int = 0,
+                 level: float = 0.95) -> Optional[tuple[float, float]]:
+    """Percentile bootstrap interval for a mean (seeded, so reports are reproducible)."""
+    import random
+    vals = list(values)
+    if not vals:
+        return None
+    rng = random.Random(seed)
+    means = sorted(sum(rng.choices(vals, k=len(vals))) / len(vals) for _ in range(reps))
+    lo = means[int((1 - level) / 2 * reps)]
+    hi = means[min(reps - 1, int((1 + level) / 2 * reps))]
+    return lo, hi

@@ -142,14 +142,24 @@ def rank(
     k: int = 10,
     today: Optional[date] = None,
     rejected: Optional[list] = None,
+    weights: Optional[dict] = None,
 ) -> list[Match]:
     """similarities[i] is cosine similarity between the resume and listings[i].
+
+    `weights` overrides {"similarity", "skills", "pay", "unknown_penalty"} (the module
+    defaults W_SIM, W_SKILL, W_PAY, UNKNOWN_PENALTY), for evaluation baselines and tuning.
 
     If `rejected` is a list, (listing, checks) pairs that failed a check are added to it,
     so the UI can show why they were set aside.
     """
     if len(listings) != len(similarities):
         raise ValueError("listings and similarities must be the same length")
+    w = {"similarity": W_SIM, "skills": W_SKILL, "pay": W_PAY, "unknown_penalty": UNKNOWN_PENALTY}
+    if weights:
+        unknown = set(weights) - set(w)
+        if unknown:
+            raise ValueError(f"unknown weight(s): {sorted(unknown)}")
+        w |= weights
     matches = []
     for listing, sim in zip(listings, similarities):
         checks = all_checks(listing, profile, today)
@@ -159,8 +169,9 @@ def rank(
             continue
         overlap, common = skill_overlap(listing, profile)
         n_unknown = sum(1 for v in checks.values() if v == UNKNOWN)
-        parts = {"similarity": W_SIM * float(sim), "skills": W_SKILL * overlap,
-                 "pay": W_PAY * pay_bonus(listing, profile), "unknown_penalty": -UNKNOWN_PENALTY * n_unknown}
+        parts = {"similarity": w["similarity"] * float(sim), "skills": w["skills"] * overlap,
+                 "pay": w["pay"] * pay_bonus(listing, profile),
+                 "unknown_penalty": -w["unknown_penalty"] * n_unknown}
         score = sum(parts.values())
         matches.append(Match(listing, round(score, 4), round(float(sim), 4), common, checks,
                              explain(listing, checks, common, profile),

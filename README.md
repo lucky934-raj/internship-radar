@@ -35,7 +35,8 @@ question ──► tool-calling agent (search_listings, get_listing, check_eligi
 - **Agent** (`app/agent.py`): answers questions like "remote ML roles I can do during
   the semester" by calling tools, and answers only from tool results.
 - **Evaluation** (`eval/`): replayable extraction evaluation (field- and decision-level,
-  no Ollama needed) and Recall@5 / MRR for matching.
+  no Ollama needed) and a reproducible matching evaluation (Recall@5 / MRR / NDCG@5,
+  offline, fixed date).
 
 ## Run it locally
 
@@ -143,8 +144,28 @@ Your own private labels and matching evaluation (as before; `eval/labels.jsonl` 
 ```bash
 cp eval/labels.example.jsonl eval/labels.jsonl      # then add hand-labelled listings
 python -m eval.eval_extraction eval/labels.jsonl --mode live     # needs Ollama; stores nothing
+python -m eval.eval_matching eval/students.jsonl --record-embeddings   # once, after adding students
 python -m eval.eval_matching eval/students.jsonl
 ```
+
+How the matching evaluation works (`eval/eval_matching.py`):
+
+- **Labels**: one line per test student with a profile, a search query and your own
+  rating of each listing: 2 = great fit, 1 = okay fit, 0 or missing = not a fit.
+  `eval/fixtures/students.example.jsonl` shows the format; its two students are
+  **format examples, not judgements**, and the report says so.
+- **Offline and reproducible by default**: the 16 seed listings come from the recorded
+  extraction, embedding vectors from `eval/recordings/embeddings_all-MiniLM-L6-v2.json`,
+  and the search is exact cosine (with 16 listings, the same result the HNSW search
+  returns). No Ollama, Postgres or network. `--record-embeddings` stores vectors for new
+  students using the local embedding model. `--mode db` runs against the live database.
+- **Fixed date**: `--today` (default 2026-12-04) is passed to the deadline check, so a
+  listing whose deadline passes does not silently change the results.
+- **Metrics**: Recall@5, MRR and NDCG@5 (graded) with seeded bootstrap 95% intervals and
+  student counts, plus "relevant set aside": listings rated as a fit that the eligibility
+  checks removed, reported separately because that is a filtering problem, not a ranking
+  one. `similarity_only` and `random` orderings are printed as baselines.
+- With 16 listings this measures the re-ranking step, not the vector search itself.
 
 To record outputs for new labelled listings (needs Ollama), use
 `python -m eval.eval_extraction <labels.jsonl> --mode record`; only missing outputs are
@@ -185,7 +206,7 @@ now show as unknown. Full reports: `eval/reports/`.
 |---|---|
 | Listings indexed | 16 seed listings (no larger crawl measured) |
 | Extraction (24 recorded of 31 labelled listings) | see the table above; provisional |
-| Matching Recall@5 / MRR (N test students) | not yet measured |
+| Matching Recall@5 / MRR / NDCG@5 | not yet measured: needs human-rated test students (the evaluation itself is ready) |
 | Users | not yet measured |
 
 ## Known limitations
@@ -207,8 +228,10 @@ now show as unknown. Full reports: `eval/reports/`.
 - **Stored rows are not re-extracted.** Listings already in the database keep `main`'s
   extraction until `make seed` re-runs it (needs Ollama). Generic stored entries such as
   "Engineering" or "STEM" are now read as unknown.
-- `eval/eval_matching.py` still uses today's date, so its results are not reproducible
-  across days.
+- **Matching has no real measurements yet.** The evaluation is reproducible and runs in
+  CI, but only on two format-example students. Meaningful numbers need human-rated
+  students, and weights should only be tuned with a held-out split or leave-one-out
+  cross-validation, since small weight changes reorder the top 5 easily.
 
 ## Project layout
 
