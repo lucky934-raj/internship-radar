@@ -323,6 +323,9 @@ def main(argv: Optional[list[str]] = None) -> dict:
                     help="offline mode: compute and store missing vectors with the local embedding model")
     ap.add_argument("--report", help="write the full results as JSON here")
     ap.add_argument("--show", type=int, default=0, help="print the top results for this many students")
+    ap.add_argument("--thresholds", nargs="?", const=None, default=False, metavar="FILE",
+                    help="fail (exit 1) if a result crosses a limit in FILE "
+                         "(default eval/thresholds.json when given without FILE)")
     args = ap.parse_args(argv)
     try:
         students, results, meta = run(args.students, args.mode, args.today, args.k,
@@ -338,6 +341,11 @@ def main(argv: Optional[list[str]] = None) -> dict:
     if args.report:
         Path(args.report).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
         print(f"\nWrote {args.report}")
+    if args.thresholds is not False:
+        from eval import thresholds as th
+        limits = th.load(args.thresholds or th.DEFAULT_PATH, "matching")
+        values = th.matching_values(report["summary"], args.k)
+        th.report(th.check(values, limits, sum(s["reviewed"] for s in students), len(students)), limits)
     return report
 
 

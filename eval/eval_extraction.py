@@ -479,6 +479,9 @@ def main(argv: Optional[list[str]] = None) -> dict:
     ap.add_argument("--expect-unrecorded", metavar="FILE",
                     help="with --recorded-only: fail unless exactly the ids in FILE (one per line, "
                          "'#' comments) lack recordings")
+    ap.add_argument("--thresholds", nargs="?", const=None, default=False, metavar="FILE",
+                    help="fail (exit 1) if a result crosses a limit in FILE "
+                         "(default eval/thresholds.json when given without FILE)")
     ap.add_argument("--code-label", help="name the code under test when it is not a git checkout "
                                          "(e.g. main@6fb10fd exported for a baseline run)")
     args = ap.parse_args(argv)
@@ -499,6 +502,11 @@ def main(argv: Optional[list[str]] = None) -> dict:
     if args.report:
         Path(args.report).write_text(json.dumps(report, indent=1, default=str) + "\n", encoding="utf-8")
         print(f"\nWrote {args.report}")
+    if args.thresholds is not False:
+        from eval import thresholds as th
+        limits = th.load(args.thresholds or th.DEFAULT_PATH, "extraction")
+        values, reviewed, total = th.extraction_values(report)
+        th.report(th.check(values, limits, reviewed, total), limits)
     return report
 
 

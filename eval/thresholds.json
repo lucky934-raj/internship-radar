@@ -1,0 +1,18 @@
+{
+  "_note": "CI fails if a result crosses one of these limits. Both evaluations are deterministic (recorded LLM outputs, stored embeddings, fixed date), so any change in the numbers comes from a code or label change. Change a limit only on purpose, in its own commit, with the reason.",
+  "extraction": {
+    "_set": "eval/fixtures/extraction_gold.jsonl, recorded listings, current code. At 2026-12-10: false exclusion 0/313, false inclusion 0/71, accuracy 382/384, field hallucination 0/128.",
+    "false_exclusion_max": 0,
+    "field_hallucination_max": 0,
+    "false_inclusion_max": 2,
+    "decision_accuracy_min": 0.99
+  },
+  "matching": {
+    "_set": "eval/fixtures/matching_students.jsonl, current weights. At 2026-12-10: Recall@5 0.759, MRR 0.917, NDCG@5 0.798, relevant set aside 1/59; random NDCG@5 0.360.",
+    "recall@5_min": 0.70,
+    "mrr_min": 0.85,
+    "ndcg@5_min": 0.75,
+    "relevant_set_aside_max": 2,
+    "ndcg@5_margin_over_random_min": 0.20
+  }
+}
