@@ -11,7 +11,13 @@ explaining every match and flagging what the listing doesn't say.
 
 | Set aside, with the reason | Tool-calling agent |
 |---|---|
-| ![Set-aside listings](docs/screenshots/set-aside.png) | ![Agent answer with the tools it used](docs/screenshots/agent.png) |
+| ![Set-aside listings](docs/screenshots/set-aside.png) | ![Agent answer: listings chosen by the model, facts from the database, tools it used](docs/screenshots/agent.png) |
+
+The agent screenshot shows the current agent code and page over the 16 real seed
+listings, with real local embeddings and eligibility checks (fixed date 2026-12-04). The
+model's moves (the tool calls, the three listings picked and their one-line reasons) were
+scripted because Ollama was not running; pay, duration, deadline, links and the "Check"
+lines all come from the code.
 
 ## How it works
 

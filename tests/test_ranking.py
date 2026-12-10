@@ -118,3 +118,13 @@ def test_ranking_order_and_scores_are_unchanged():
         old = (W_SIM * sim + W_SKILL * skill_overlap(m.listing, ME)[0] + W_PAY * pay_bonus(m.listing, ME)
                - UNKNOWN_PENALTY * n)
         assert m.score == round(old, 4)
+
+
+def test_open_unknown_message_mentions_a_future_deadline():
+    from datetime import date
+    from app.ranking import why_unknown
+    with_deadline = Listing(company="c", title="t", source_url="u", deadline=date(2027, 1, 31))
+    assert why_unknown("open", with_deadline) == \
+        "open (deadline 2027-01-31 not passed, but no application status stated)"
+    assert why_unknown("open", Listing(company="c", title="t", source_url="u")) == \
+        "open (no deadline or application status stated)"
