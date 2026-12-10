@@ -33,7 +33,18 @@ question ──► tool-calling agent (search_listings, get_listing, check_eligi
 - **Ranking** (`app/ranking.py`): semantic similarity + skill overlap + pay, with a
   one-line reason per match.
 - **Agent** (`app/agent.py`): answers questions like "remote ML roles I can do during
-  the semester" by calling tools, and answers only from tool results.
+  the semester" by calling tools (`search_listings`, `get_listing`, `check_eligibility`).
+  - **Arguments are validated** before a tool runs: the model can only tighten the
+    student's limits (higher pay floor, remote only), never loosen them; it can only look
+    up listings a search returned; bad or malformed arguments go back to the model as an
+    error instead of crashing the request.
+  - **Evidence from every tool** (listings and eligibility results) is kept per question.
+  - **Facts never come from the model.** The model picks listing ids and writes one
+    sentence on why each fits; company, role, pay, duration, deadline and link are filled
+    in from the database. A reason containing numbers or another company's name is
+    replaced by the ranker's reason. If the model's choice is unusable (bad JSON, unknown
+    or ineligible ids, model unreachable), the answer is the search results as found.
+    The response says which happened (`answer_source`: model, fallback, none, error).
 - **Evaluation** (`eval/`): replayable extraction evaluation (field- and decision-level,
   no Ollama needed) and a reproducible matching evaluation (Recall@5 / MRR / NDCG@5,
   offline, fixed date).
@@ -229,6 +240,11 @@ now show as unknown. Full reports: `eval/reports/`.
 | Users | not yet measured |
 
 ## Known limitations
+
+- **The agent's final JSON step is not yet tested with the real model.** Ollama was
+  disabled while the agent was hardened, so the loop is tested with a scripted fake model
+  (`tests/test_agent.py`). How often llama3.2:3b produces a usable listing choice, rather
+  than the evidence-only fallback, is not measured. Either way no fact comes from the model.
 
 - **Small, author-written evaluation set.** 24 scored listings. The synthetic 100% mostly
   shows the rules handle the cases they were written for; the real summaries matter more.

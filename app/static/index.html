@@ -94,6 +94,12 @@ td.r{color:var(--no)}
 .go{width:100%}
 .answer{white-space:pre-wrap;background:var(--plane);padding:14px;margin-top:10px;font-size:15px}
 .trace{font-size:13px;color:var(--mute);margin-top:6px}
+.trace .bad{color:#b3261e}
+.sugg{list-style:none;padding:0;margin:10px 0 0}
+.sugg li{background:var(--plane);padding:12px 14px;margin-bottom:8px;font-size:15px}
+.sugg .facts,.sugg .why,.sugg .chk{margin:4px 0 0;font-size:14px}
+.sugg .why{padding-left:0}
+.sugg .chk,.src{color:var(--mute);font-size:13px}
 .err{color:var(--no)}
 .status{font-size:13px;color:var(--mute)}
 </style>
@@ -223,7 +229,21 @@ async function ask(e){
       body:JSON.stringify({profile:profile(),question:$("ask-q").value})});
     if(!r.ok) throw new Error("Server said "+r.status);
     const a=await r.json();
-    $("ask-out").innerHTML=`<p class="answer">${esc(a.answer).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^(\s*)\* /gm,"$1• ")}</p><p class="trace">Tools used: ${esc(a.trace.map(t=>t.tool+"("+JSON.stringify(t.args)+")").join(" → ")||"none")}</p>`;
+    const S=a.suggestions||[];
+    const SRC={model:"Listings chosen by the model; facts filled in from the database.",
+               fallback:"The model's choice was unusable, so these are the search results as found; facts from the database."};
+    const body=S.length
+      ? `<ul class="sugg">${S.map(s=>`<li><b>${esc(s.company)}</b> - ${esc(s.title)}
+          <p class="facts">Pay: ${esc(s.pay)} · Duration: ${esc(s.duration)} · ${esc(s.mode)}${s.deadline?" · Apply by "+esc(s.deadline):""}</p>
+          ${s.why?`<p class="why">${s.why_from==="model"?"Why":"Match"}: ${esc(s.why)}</p>`:""}
+          ${s.still_unknown&&s.still_unknown.length?`<p class="chk">Check: ${esc(s.still_unknown.join("; "))}</p>`:""}
+          ${/^https?:\/\//.test(s.url||"")?`<a href="${esc(s.url)}" target="_blank" rel="noopener">View listing</a>`:""}</li>`).join("")}</ul>
+          ${a.answer.startsWith("1.")?"":`<p class="answer">${esc(a.answer.split("\n\n")[0])}</p>`}
+          <p class="src">${esc(SRC[a.answer_source]||"")}</p>`
+      : `<p class="answer">${esc(a.answer)}</p>`;
+    const tr=a.trace.map(t=>t.ok?esc(t.tool+"("+JSON.stringify(t.args)+")")
+      :`<span class="bad">${esc(t.tool)}: ${esc(t.error||"failed")}</span>`).join(" → ")||"none";
+    $("ask-out").innerHTML=body+`<p class="trace">Tools used: ${tr}</p>`;
   }catch(err){ $("ask-out").innerHTML=`<p class="answer err">${esc(err.message)}. Is Ollama running?</p>`; }
   $("ask-btn").disabled=false;
 }
