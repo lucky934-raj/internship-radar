@@ -20,8 +20,8 @@ jobs:
           python -m eval.eval_extraction eval/fixtures/extraction_gold.jsonl
           --recorded-only --expect-unrecorded eval/recordings/unrecorded.txt
           --report replay_report.json
-      # Runs the matching evaluation offline (stored embeddings, fixed date) on the draft
-      # rated students. No thresholds: the ratings are not human-reviewed yet.
+      # Runs the matching evaluation offline (stored embeddings, fixed date) on the rated
+      # students. Reports numbers only; no pass/fail thresholds.
       - name: Matching evaluation check (no database or embedding model)
         run: python -m eval.eval_matching eval/fixtures/matching_students.jsonl
       - uses: actions/upload-artifact@v4

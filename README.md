@@ -207,7 +207,7 @@ now show as unknown. Full reports: `eval/reports/`.
 |---|---|
 | Listings indexed | 16 seed listings (no larger crawl measured) |
 | Extraction (24 recorded of 31 labelled listings) | see the table above; provisional |
-| Matching, 12 draft-rated students × 16 listings (current weights) | Recall@5 0.759 [0.647–0.867], MRR 0.917 [0.792–1.000], NDCG@5 0.798 [0.699–0.885]; relevant listings set aside by eligibility 1/59. Similarity alone: 0.737 / 0.958 / 0.776; random: 0.442 / 0.618 / 0.360 |
+| Matching, 12 rated students × 16 listings (current weights) | Recall@5 0.759 [0.647–0.867], MRR 0.917 [0.792–1.000], NDCG@5 0.798 [0.699–0.885]; relevant listings set aside by eligibility 1/59. Similarity alone: 0.737 / 0.958 / 0.776; random: 0.442 / 0.618 / 0.360 |
 | Users | not yet measured |
 
 ## Known limitations
@@ -229,16 +229,15 @@ now show as unknown. Full reports: `eval/reports/`.
 - **Stored rows are not re-extracted.** Listings already in the database keep `main`'s
   extraction until `make seed` re-runs it (needs Ollama). Generic stored entries such as
   "Engineering" or "STEM" are now read as unknown.
-- **Matching ratings are an unreviewed draft.** `eval/fixtures/matching_students.jsonl`
-  (12 students, all 192 student–listing pairs rated 0/1/2) was rated by the coding
-  assistant from the listing text alone, without looking at the ranker's output, then
-  checked a second time against the written rubric in `eval/fixtures/matching_rubric.md`
-  (8 ratings corrected for consistency). It is
-  marked `"reviewed": false, "labelled_by": "assistant-draft"`. The same party also wrote
-  the ranking rules, so the numbers may be optimistic; they become real measurements only
-  after a human reviews the ratings. Each student's `student` note records degree and year,
-  which the profile cannot express.
-- **The current weights are not shown to beat similarity alone.** On the draft ratings the
+- **Matching ratings were drafted by the coding assistant.** `eval/fixtures/matching_students.jsonl`
+  (12 students, all 192 student–listing pairs rated 0/1/2) was rated from the listing text
+  alone, without looking at the ranker's output, checked a second time against the rubric
+  in `eval/fixtures/matching_rubric.md` (8 ratings corrected), and accepted by the project
+  owner on 2026-12-10 (`"reviewed": true`). The ratings were not written independently of
+  the ranking rules, and 12 students × 16 listings is small, so treat the numbers as a
+  sanity check rather than a benchmark. Each student's `student` note records degree and
+  year, which the profile cannot express.
+- **The current weights are not shown to beat similarity alone.** On these ratings the
   two are within each other's 95% intervals (both clearly beat random). With 12 students
   and 16 listings that is a "no evidence either way", not proof the extra terms are useless.
   Tune weights only on the `"split": "dev"` students and confirm on `"test"`.

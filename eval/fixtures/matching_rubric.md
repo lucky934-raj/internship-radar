@@ -22,5 +22,6 @@ every stated requirement, and pay, dates and location are all stated and accepta
 - pay range only partly above their minimum;
 - a thin or unusual description (QuickHyre's part-time role at full-time pay) is capped at 1.
 
-Review history: drafted and checked twice by the coding assistant (2026-12-10).
-Not yet reviewed by a person; each row stays `"reviewed": false` until one does.
+Review history: drafted and checked twice by the coding assistant against this rubric,
+then accepted by the project owner (2026-12-10). Rows record this as
+`"labelled_by": "assistant-draft"`, `"reviewed": true`, `"reviewed_by": "project owner"`.
