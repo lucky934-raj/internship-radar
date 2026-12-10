@@ -98,6 +98,8 @@ def why_unknown(check: str, listing: Listing, profile: Optional[StudentProfile] 
     if check == "remote":
         return "remote (work arrangement not stated)"
     if check == "open":
+        if listing.deadline is not None:
+            return f"open (deadline {listing.deadline.isoformat()} not passed, but no application status stated)"
         return "open (no deadline or application status stated)"
     return check
 
