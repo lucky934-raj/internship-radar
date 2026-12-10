@@ -152,7 +152,8 @@ How the matching evaluation works (`eval/eval_matching.py`):
 
 - **Labels**: one line per test student with a profile, a search query and your own
   rating of each listing: 2 = great fit, 1 = okay fit, 0 or missing = not a fit.
-  `eval/fixtures/students.example.jsonl` shows the format; its two students are
+  `eval/fixtures/matching_students.jsonl` holds 12 draft-rated students (see Known
+  limitations); `eval/fixtures/students.example.jsonl` shows the format; its two students are
   **format examples, not judgements**, and the report says so.
 - **Offline and reproducible by default**: the 16 seed listings come from the recorded
   extraction, embedding vectors from `eval/recordings/embeddings_all-MiniLM-L6-v2.json`,
@@ -206,7 +207,7 @@ now show as unknown. Full reports: `eval/reports/`.
 |---|---|
 | Listings indexed | 16 seed listings (no larger crawl measured) |
 | Extraction (24 recorded of 31 labelled listings) | see the table above; provisional |
-| Matching Recall@5 / MRR / NDCG@5 | not yet measured: needs human-rated test students (the evaluation itself is ready) |
+| Matching, 12 draft-rated students × 16 listings (current weights) | Recall@5 0.750 [0.633–0.864], MRR 0.917 [0.792–1.000], NDCG@5 0.804 [0.708–0.890]; relevant listings set aside by eligibility 1/54. Similarity alone: 0.735 / 0.958 / 0.783; random: 0.457 / 0.618 / 0.351 |
 | Users | not yet measured |
 
 ## Known limitations
@@ -228,10 +229,18 @@ now show as unknown. Full reports: `eval/reports/`.
 - **Stored rows are not re-extracted.** Listings already in the database keep `main`'s
   extraction until `make seed` re-runs it (needs Ollama). Generic stored entries such as
   "Engineering" or "STEM" are now read as unknown.
-- **Matching has no real measurements yet.** The evaluation is reproducible and runs in
-  CI, but only on two format-example students. Meaningful numbers need human-rated
-  students, and weights should only be tuned with a held-out split or leave-one-out
-  cross-validation, since small weight changes reorder the top 5 easily.
+- **Matching ratings are an unreviewed draft.** `eval/fixtures/matching_students.jsonl`
+  (12 students, all 192 student–listing pairs rated 0/1/2) was rated by the coding
+  assistant from the listing text alone, without looking at the ranker's output, and is
+  marked `"reviewed": false, "labelled_by": "assistant-draft"`. The same party also wrote
+  the ranking rules, so the numbers may be optimistic; they become real measurements only
+  after a human reviews the ratings. Each student's `student` note records degree and year,
+  which the profile cannot express.
+- **The current weights are not shown to beat similarity alone.** On the draft ratings the
+  two are within each other's 95% intervals (both clearly beat random). With 12 students
+  and 16 listings that is a "no evidence either way", not proof the extra terms are useless.
+  Tune weights only on the `"split": "dev"` students and confirm on `"test"`.
+- With 16 listings the evaluation measures re-ranking, not the vector search itself.
 
 ## Project layout
 
