@@ -5,11 +5,16 @@ score = 0.65 * semantic similarity (resume vs listing embeddings)
       + 0.10 * pay bonus (how far above the student's floor)
 minus a small penalty for each 'unknown' check.
 
+Each part is kept on the Match (`components`), so the score can be explained
+exactly: the parts add up to the score. `breakdown` says the same in plain words,
+and the "Check:" reason says what each unknown check is missing.
+
 Weights are a starting point: tune them with eval/eval_matching.py.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional, Sequence
 
@@ -27,6 +32,9 @@ class Match:
     skill_overlap: list[str]
     checks: dict[str, str]
     reasons: list[str]
+    # similarity / skills / pay / unknown_penalty; they add up to `score`
+    components: dict[str, float] = field(default_factory=dict)
+    breakdown: list[str] = field(default_factory=list)   # the same, in plain words
 
 
 def _norm(s: str) -> str:
@@ -49,7 +57,8 @@ def pay_bonus(listing: Listing, profile: StudentProfile) -> float:
     return max(0.0, min(1.0, (best - profile.min_stipend) / profile.min_stipend))
 
 
-def explain(listing: Listing, checks: dict[str, str], common: list[str]) -> list[str]:
+def explain(listing: Listing, checks: dict[str, str], common: list[str],
+            profile: Optional[StudentProfile] = None) -> list[str]:
     reasons = []
     if common:
         reasons.append("You have " + ", ".join(common[:4]))
@@ -62,10 +71,68 @@ def explain(listing: Listing, checks: dict[str, str], common: list[str]) -> list
         reasons.append("Fits your dates")
     if listing.remote:
         reasons.append("Remote")
-    unknown = [k for k, v in checks.items() if v == UNKNOWN]
+    unknown = [why_unknown(k, listing, profile) for k, v in checks.items() if v == UNKNOWN]
     if unknown:
-        reasons.append("Check: " + ", ".join(unknown))
+        reasons.append("Check: " + "; ".join(unknown))
     return reasons
+
+
+def _is_vague(branches: list[str]) -> bool:
+    return any("related" in b.lower() or "equivalent" in b.lower() for b in branches)
+
+
+def why_unknown(check: str, listing: Listing, profile: Optional[StudentProfile] = None) -> str:
+    """What is missing when a check is 'unknown', so the student knows what to verify."""
+    if check == "branch":
+        if not listing.eligible_branches:
+            return "branch (the listing doesn't say who can apply)"
+        if _is_vague(listing.eligible_branches):
+            return "branch (accepts related fields; check if yours counts)"
+        return "branch (couldn't tell if your branch is covered)"
+    if check == "window":
+        if profile is not None and (profile.window_start is None or profile.window_end is None):
+            return "dates (you haven't set your available dates)"
+        return "dates (duration not stated)"
+    if check == "pay":
+        return "pay (no stipend stated)"
+    if check == "remote":
+        return "remote (work arrangement not stated)"
+    if check == "open":
+        return "open (no deadline or application status stated)"
+    return check
+
+
+def _points(components: dict[str, float], total: float) -> dict[str, int]:
+    """Whole points (score x 100) per part that add up to the displayed total
+    (largest-remainder rounding, so the shown parts never disagree with the score)."""
+    # exactly the number the page shows: Math.round(score * 100) of the stored score
+    target = math.floor(round(total, 4) * 100 + 0.5)
+    exact = {k: v * 100 for k, v in components.items()}
+    pts = {k: int(v // 1) for k, v in exact.items()}
+    order = sorted(exact, key=lambda k: exact[k] - pts[k], reverse=True)
+    for k in order[:max(0, target - sum(pts.values()))]:
+        pts[k] += 1
+    return pts
+
+
+def describe_score(components: dict[str, float], total: float, listing: Listing,
+                   profile: StudentProfile, common: list[str], n_unknown: int) -> list[str]:
+    """The score's parts in plain words, e.g. 'Skills +25 (1 of 1 listed skills)'."""
+    pts = _points(components, total)
+    n_listed = len({_norm(s) for s in listing.skills if s.strip()})
+    skills = (f"{len(common)} of {n_listed} listed skills" if n_listed
+              else "the listing names no skills")
+    best = listing.stipend_max or listing.stipend_min
+    if profile.min_stipend <= 0:
+        pay = "you set no minimum"
+    elif best is None:
+        pay = "pay not stated"
+    else:
+        pay = f"₹{best:,}/month vs your ₹{profile.min_stipend:,} minimum"
+    return [f"Resume match {pts['similarity']:+d}",
+            f"Skills {pts['skills']:+d} ({skills})",
+            f"Pay {pts['pay']:+d} ({pay})",
+            f"Not stated {pts['unknown_penalty']:+d} ({n_unknown} check{'s' if n_unknown != 1 else ''} unknown)"]
 
 
 def rank(
@@ -92,9 +159,12 @@ def rank(
             continue
         overlap, common = skill_overlap(listing, profile)
         n_unknown = sum(1 for v in checks.values() if v == UNKNOWN)
-        score = (W_SIM * float(sim) + W_SKILL * overlap + W_PAY * pay_bonus(listing, profile)
-                 - UNKNOWN_PENALTY * n_unknown)
+        parts = {"similarity": W_SIM * float(sim), "skills": W_SKILL * overlap,
+                 "pay": W_PAY * pay_bonus(listing, profile), "unknown_penalty": -UNKNOWN_PENALTY * n_unknown}
+        score = sum(parts.values())
         matches.append(Match(listing, round(score, 4), round(float(sim), 4), common, checks,
-                             explain(listing, checks, common)))
+                             explain(listing, checks, common, profile),
+                             {k: round(v, 4) for k, v in parts.items()},
+                             describe_score(parts, score, listing, profile, common, n_unknown)))
     matches.sort(key=lambda m: m.score, reverse=True)
     return matches[:k]
