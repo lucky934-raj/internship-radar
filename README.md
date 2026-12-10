@@ -172,9 +172,26 @@ To record outputs for new labelled listings (needs Ollama), use
 `python -m eval.eval_extraction <labels.jsonl> --mode record`; only missing outputs are
 recorded, and a failed call fails the run instead of being stored.
 
-CI (`.github/workflows/tests.yml`) runs all unit tests and the replay check. The replay
-check fails on stale recordings, label-format errors or crashes. It does **not** enforce
-any metric threshold; the labels are now reviewed, but no threshold has been chosen yet.
+CI (`.github/workflows/tests.yml`) runs all unit tests, the extraction replay check and
+the matching evaluation. Besides stale recordings, label-format errors and crashes, CI
+fails if a result crosses a limit in `eval/thresholds.json` (also `make eval`):
+
+| Extraction (all recorded listings) | Limit | Today | Matching (12 students) | Limit | Today |
+|---|---|---|---|---|---|
+| False exclusions | 0 | 0 | Recall@5 | ≥ 0.70 | 0.759 |
+| Hallucinated fields | 0 | 0 | MRR | ≥ 0.85 | 0.917 |
+| False inclusions | ≤ 2 | 0 | NDCG@5 | ≥ 0.75 | 0.798 |
+| Decision accuracy | ≥ 99% | 99.5% | Relevant set aside | ≤ 2 | 1 |
+| | | | NDCG@5 above random | ≥ 0.20 | 0.438 |
+
+Both evaluations are deterministic (recorded LLM outputs, stored embeddings, fixed date),
+so any change in these numbers comes from a code or label change, never from chance.
+The safety limits are exact (no false exclusion, no made-up field); the others leave a
+small margin for deliberate changes. Limits only apply to fully reviewed labels; change
+one only on purpose, in its own commit, with the reason. Limits are not a quality
+guarantee: they catch regressions on these 24 listings and 12 students only. For example,
+turning off pay grounding alone is not caught, because no recorded output invents a
+stipend; turning off branch grounding is (8 false exclusions).
 
 ## Results
 

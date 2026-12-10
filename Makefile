@@ -36,6 +36,7 @@ test:
 
 eval:
 	$(PY) -m eval.eval_extraction eval/fixtures/extraction_gold.jsonl --recorded-only \
-		--expect-unrecorded eval/recordings/unrecorded.txt
+		--expect-unrecorded eval/recordings/unrecorded.txt --thresholds
+	$(PY) -m eval.eval_matching eval/fixtures/matching_students.jsonl --thresholds
 
 .PHONY: help setup db model seed run test eval
