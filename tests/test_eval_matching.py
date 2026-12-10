@@ -138,14 +138,15 @@ def test_committed_example_runs_from_stored_embeddings_only():
 
 
 def test_draft_matching_labels_are_complete_and_honest():
-    """Every student rates every seed listing; nothing claims to be human-reviewed."""
+    """Every student rates every seed listing, and the review is recorded."""
     path = em.ROOT / "eval/fixtures/matching_students.jsonl"
     rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
     seed_urls = {s["source_url"] for s in json.loads((em.ROOT / "data/raw/seed_listings.json").read_text())}
     assert len(rows) >= 10 and len({r["id"] for r in rows}) == len(rows)
     for r in rows:
         assert set(r["relevance"]) == seed_urls, r["id"]
-        assert r["reviewed"] is False and r["labelled_by"] == "assistant-draft"
+        assert r["labelled_by"] == "assistant-draft"                     # who rated it stays visible
+        assert r["reviewed"] is True and r["reviewed_by"] and r["reviewed_on"]
         assert r["split"] in ("dev", "test")
     assert {r["split"] for r in rows} == {"dev", "test"}
 
