@@ -74,7 +74,8 @@ def match(req: MatchRequest):
     results = find_matches(conn(), req.profile.to_core(), query=req.query, k=req.k, rejected=rejected)
     return {
         "matches": [{"listing": _public(m.listing), "score": m.score, "similarity": m.similarity,
-                     "checks": m.checks, "reasons": m.reasons} for m in results],
+                     "checks": m.checks, "reasons": m.reasons,
+                     "components": m.components, "breakdown": m.breakdown} for m in results],
         "set_aside": [{"listing": _public(l), "failed": [k for k, v in c.items() if v == "no"]}
                       for l, c in rejected],
     }

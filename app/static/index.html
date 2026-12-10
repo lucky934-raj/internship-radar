@@ -64,6 +64,7 @@ input[type=range]{width:100%;accent-color:var(--ink);min-height:32px}
 .ck{font-size:13px;padding:3px 8px;border:1px solid currentColor;white-space:nowrap}
 .ck.yes{color:var(--yes)}.ck.no{color:var(--no)}.ck.unknown{color:var(--unk)}
 .why{margin:6px 0 0;padding-left:18px;font-size:15px}
+.parts{margin:6px 0 0;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 details{margin-top:10px;font-size:14px}
 summary{cursor:pointer;min-height:32px;color:var(--mute)}
 pre{background:var(--plane);padding:10px;font-size:13px;overflow-x:auto;margin:8px 0}
@@ -193,6 +194,7 @@ function card(m,i){
     <div class="facts"><b>${esc(pay)}</b><b>${esc(dur)}</b>${x.remote?"<b>Remote</b>":""}${x.deadline?"<b>Apply by "+esc(x.deadline)+"</b>":""}</div>
     <div class="checks">${Object.keys(m.checks).map(k=>`<span class="ck ${esc(m.checks[k])}">${LABEL[k]||esc(k)}: ${esc(m.checks[k])}</span>`).join("")}</div>
     <ul class="why">${m.reasons.map(r=>"<li>"+esc(r)+"</li>").join("")}</ul>
+    ${(m.breakdown||[]).length?`<p class="parts">Why ${Math.round(m.score*100)}: ${m.breakdown.map(esc).join(" · ")}</p>`:""}
     <details><summary>What the extractor stored</summary><pre>${esc(JSON.stringify({...x,description:undefined},null,1))}</pre>
     <a class="src" href="${esc(x.source_url)}" target="_blank" rel="noopener">Open the listing</a></details>
   </article>`;
