@@ -174,16 +174,17 @@ recorded, and a failed call fails the run instead of being stored.
 
 CI (`.github/workflows/tests.yml`) runs all unit tests and the replay check. The replay
 check fails on stale recordings, label-format errors or crashes. It does **not** enforce
-any metric threshold, because the gold labels have not yet been human-reviewed.
+any metric threshold; the labels are now reviewed, but no threshold has been chosen yet.
 
 ## Results
 
-Provisional; see the caveat below.
+See the caveat below.
 
 
-**Evaluation-set performance, not production accuracy.** All 31 gold labels are
-`reviewed: false`: they, the synthetic cases and the rules were written by the same
-author, and the owner has not finished reviewing them. Same 24 llama3.2:3b recordings
+**Evaluation-set performance, not production accuracy.** All 31 gold labels were
+checked field by field against their text and marked reviewed by the project owner on
+2026-12-10 (no label changed in that check). They, the synthetic cases and the rules
+were still written by the same author, so the set tests the cases its author thought of. Same 24 llama3.2:3b recordings
 for both columns; "before" is `main@6fb10fd`'s `app/` code, "after" this branch.
 
 | 24 recorded listings (16 real, 8 synthetic) | before (`main`) | after |
@@ -206,7 +207,7 @@ now show as unknown. Full reports: `eval/reports/`.
 | Metric | Value |
 |---|---|
 | Listings indexed | 16 seed listings (no larger crawl measured) |
-| Extraction (24 recorded of 31 labelled listings) | see the table above; provisional |
+| Extraction (24 recorded of 31 labelled listings) | see the table above |
 | Matching, 12 rated students × 16 listings (current weights) | Recall@5 0.759 [0.647–0.867], MRR 0.917 [0.792–1.000], NDCG@5 0.798 [0.699–0.885]; relevant listings set aside by eligibility 1/59. Similarity alone: 0.737 / 0.958 / 0.776; random: 0.442 / 0.618 / 0.360 |
 | Users | not yet measured |
 

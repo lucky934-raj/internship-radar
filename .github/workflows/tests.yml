@@ -14,7 +14,7 @@ jobs:
       # Replays the committed llama3.2:3b outputs through the current extraction and
       # eligibility code. It fails on stale recordings (prompt/schema changed without
       # re-recording), label-format errors or crashes. It deliberately does NOT fail on
-      # metric values: the gold labels are not yet human-reviewed, so no threshold is set.
+      # metric values: no threshold has been chosen yet (labels reviewed 2026-12-10).
       - name: Extraction replay check (no Ollama)
         run: >
           python -m eval.eval_extraction eval/fixtures/extraction_gold.jsonl
